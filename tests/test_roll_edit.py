@@ -175,6 +175,54 @@ class RollDescribesNotesTests(Roll):
         self.assertEqual(data["notes"][0]["x"][0]["f"], "note")
 
 
+class VolumeTests(Roll):
+    def test_a_plain_gain_number_is_traced_and_dragging_rewrites_it(self):
+        code = self.run_code('d1(note("c3 e3").s("sine").gain(0.8))\n')
+        first = self.notes()[0]
+        gain = [x for x in first["x"] if x["f"] == "gain"][0]
+        self.assertEqual((gain["t"], gain["n"]), ("0.8", 1))                              # a number, marked as one
+        self.assertEqual(code[gain["c"]: gain["c"] + len(gain["t"])], "0.8")
+        new, plan = self.edit(code, first, {"action": "gain", "value": 0.456})
+        self.assertEqual(new, 'd1(note("c3 e3").s("sine").gain(0.46))\n')
+        self.assertEqual(plan["message"], "volume 0.8 to 0.46")
+        self.run_code(new)
+        self.assertEqual([n["g"] for n in self.notes()], [0.46, 0.46])                      # one gain call: both notes follow
+
+    def test_a_whole_number_and_a_string_of_numbers_work_too(self):
+        code = self.run_code('d1(note("c3 e3").s("sine").gain(1))\nd2(s("bd sn").gain("1 .5"))\n')
+        new, _ = self.edit(code, self.notes(0)[0], {"action": "gain", "value": 0.5})
+        self.assertIn(".gain(0.5)", new)
+        new, _ = self.edit(code, self.notes(1)[1], {"action": "gain", "value": 0.25}, track="d2")
+        self.assertIn('.gain("1 0.25")', new)                                            # only that step changes
+
+    def test_the_value_is_limited_to_the_range_of_the_faders(self):
+        code = self.run_code('d1(s("bd").gain(0.8))\n')
+        self.assertIn(".gain(2)", self.edit(code, self.notes()[0], {"action": "gain", "value": 9})[0])
+        self.assertIn(".gain(0)", self.edit(code, self.notes()[0], {"action": "gain", "value": -3})[0])
+
+    def test_a_note_without_a_traced_gain_says_what_to_do(self):
+        self.run_code('d1(s("bd sn"))\nvol = 0.5\nd2(s("hh").gain(vol))\n')
+        self.refuses(self.notes(0)[0], {"action": "gain", "value": 0.5}, text="add .gain(1)")
+        self.refuses(self.notes(1)[0], {"action": "gain", "value": 0.5}, track="d2", text="add .gain(1)")   # a variable
+
+    def test_other_numbers_are_left_alone(self):
+        self.run_code('d1(s("bd").gain(0.8).cutoff(900).fast(2))\n')
+        self.assertEqual([x["f"] for x in self.notes()[0]["x"]], ["s", "gain"])
+
+    def test_a_number_is_never_taken_for_the_rhythm(self):
+        code = self.run_code('d1(gain(0.8).s("bd sn"))\n')
+        note = self.notes()[0]
+        self.assertEqual(note["x"][0].get("n"), 1)                                        # the first origin is a number
+        self.refuses(note, {"action": "delete"}, text="not written as text")              # so no delete rewrites the 0.8
+        self.refuses(note, {"action": "move", "steps": 1}, text="not written as text")
+        self.assertEqual(code, 'd1(gain(0.8).s("bd sn"))\n')
+
+    def test_inserting_a_note_ignores_the_numbers(self):
+        code = self.run_code('d1(s("bd ~ sn ~").gain(0.9))\n')
+        new, _ = self.edit(code, None, {"action": "insert", "time": 0.25, "key": 0, "label": "hh", "drum": True})
+        self.assertEqual(new, 'd1(s("bd hh sn ~").gain(0.9))\n')
+
+
 class PitchTests(Roll):
     def test_dragging_a_note_up_rewrites_its_name_and_the_roll_agrees(self):
         code = self.run_code('d1(note("c3 e3 g3 c4").s("sine"))\n')

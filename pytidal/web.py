@@ -47,7 +47,7 @@ from pathlib import Path
 import numpy as np
 
 from .controls import as_params
-from .mini import LocStr
+from .mini import mark_location
 
 STATIC = Path(__file__).parent / "webui"
 ROOT = Path(__file__).resolve().parent.parent
@@ -242,6 +242,9 @@ def highlight_call_names() -> set:
             | {f"d{i}" for i in range(1, 13)})
 
 
+NUMBER_CALLS = {"gain"}          # calls whose plain number argument the piano roll can rewrite (the note's volume)
+
+
 class _Locate(ast.NodeTransformer):
     """Wraps the pattern strings of a piece of code in LocStr(text, id), so every note can be traced back to the
     characters that made it. register(line, column, function, text) hands out the ids (columns count characters,
@@ -259,6 +262,8 @@ class _Locate(ast.NodeTransformer):
         return node
 
     def _wrap(self, a, func=None):
+        if isinstance(a, ast.Constant) and type(a.value) in (int, float) and func in NUMBER_CALLS and a.lineno == a.end_lineno:
+            return self._wrap_number(a, func)
         if not (isinstance(a, ast.Constant) and isinstance(a.value, str)) or a.lineno != a.end_lineno:
             return a
         line = self.lines[a.lineno - 1]
@@ -270,6 +275,18 @@ class _Locate(ast.NodeTransformer):
         col = len(raw[:a.col_offset].decode("utf-8", "ignore")) + m.end()
         loc = self.register(a.lineno, col, func, a.value)
         call = ast.Call(func=ast.Name(id="__pt_loc", ctx=ast.Load()), args=[a, ast.Constant(loc)], keywords=[])
+        return ast.copy_location(call, a)
+
+    def _wrap_number(self, a, func):
+        """A plain number such as the 0.8 of ``gain(0.8)``, marked the same way, so the roll can rewrite it."""
+        raw = self.lines[a.lineno - 1].encode("utf-8")
+        seg = raw[a.col_offset:a.end_col_offset].decode("utf-8", "ignore")
+        if not re.fullmatch(r"\d+(\.\d*)?|\.\d+", seg):
+            return a                                                    # 1e-3, 0x10, 1_000: not edited as text
+        col = len(raw[:a.col_offset].decode("utf-8", "ignore"))
+        loc = self.register(a.lineno, col, func, seg, True)
+        call = ast.Call(func=ast.Name(id="__pt_loc", ctx=ast.Load()),
+                        args=[a, ast.Constant(loc), ast.Constant(seg)], keywords=[])
         return ast.copy_location(call, a)
 
 
@@ -471,7 +488,7 @@ class Gui:
         if mixer is not None:
             mixer.taps.append(self._tap)
         self.sched.listeners.append(self._on_event)
-        self.ns["__pt_loc"] = LocStr
+        self.ns["__pt_loc"] = mark_location
         self._thread = threading.Thread(target=self._httpd.serve_forever, name="pytidal-gui", daemon=True)
         self._thread.start()
         return self.url
@@ -643,10 +660,10 @@ class Gui:
             try:
                 source = "\n" * max(first_line - 1, 0) + code
 
-                def register(line, col, func, text):
+                def register(line, col, func, text, num=False):
                     loc = next(self._loc_ids)
                     self.loc_table[loc] = (run_id, line, col)
-                    self.loc_info[loc] = {"func": func, "text": text}
+                    self.loc_info[loc] = {"func": func, "text": text, "num": num}
                     if len(self.loc_table) > 30000:           # forget the oldest strings
                         for old in sorted(self.loc_table)[:10000]:
                             self.loc_table.pop(old, None)
@@ -746,15 +763,18 @@ class Gui:
             0 means the rhythm is not written as text.
         """
         out = []
-        for loc, a, b in context[:5]:
+        for loc, a, b in context[:8]:
             if loc == 0:                                    # the rhythm is not written as text (see UNTRACED)
                 out.append({"i": 0, "f": "", "a": 0, "b": 0, "t": "", "r": 0, "l": 0, "c": 0})
                 continue
             info, where = self.loc_info.get(loc), self.loc_table.get(loc)
             if info is None or where is None:
                 continue
-            out.append({"i": loc, "f": info["func"], "a": a, "b": b, "t": info["text"][a:b],
-                        "r": where[0], "l": where[1], "c": where[2]})
+            item = {"i": loc, "f": info["func"], "a": a, "b": b, "t": info["text"][a:b],
+                    "r": where[0], "l": where[1], "c": where[2]}
+            if info.get("num"):
+                item["n"] = 1                               # a plain number (the 0.8 of gain(0.8)): never a rhythm
+            out.append(item)
         return out
 
     def roll(self, begin: float, end: float) -> dict:
@@ -793,7 +813,8 @@ class Gui:
         ----------
         body : dict
             ``{"track": name, "note": a note of the roll (with its "x"), "actions": [...]}``. An action is
-            ``{"action": "pitch", "delta": semitones}``, ``{"action": "delete"}``, ``{"action": "move", "steps": n}`` or
+            ``{"action": "pitch", "delta": semitones}``, ``{"action": "delete"}``, ``{"action": "move", "steps": n}``,
+            ``{"action": "gain", "value": volume}`` (rewrites the number of the note's ``gain(...)``) or
             ``{"action": "insert", "time": cycle, "key": row, "label": drum name, "drum": bool}``.
 
         Returns
@@ -808,15 +829,15 @@ class Gui:
             If the edit cannot be made safely (the rhythm is not plain text, the steps cannot be told apart, the step is taken, ...);
             the message says what to do by hand.
         """
-        from .rolledit import (EditError, flat_tokens, infer_grid, replace_range, shift_atom, shift_degree, swap_tokens,
-                               token_index)
+        from .rolledit import (EditError, flat_tokens, format_gain, infer_grid, replace_range, shift_atom, shift_degree,
+                               swap_tokens, token_index)
 
         track = str(body.get("track", ""))
         if track not in self.sched.patterns:
             raise EditError(f"there is no track {track!r} any more")
         note = body.get("note") or {}
         raw = note.get("x") or []
-        untraced = bool(raw) and raw[0].get("i") == 0                       # the rhythm comes from something that is not text
+        untraced = bool(raw) and (raw[0].get("i") == 0 or bool(raw[0].get("n")))   # the rhythm is not text (a number is no rhythm)
         entries = [e for e in raw if e.get("i") in self.loc_info]
         actions = body.get("actions") or []
         if not actions:
@@ -826,7 +847,7 @@ class Gui:
         notes_done = []
 
         def entry(*funcs):
-            return next((e for e in entries if e["f"] in funcs), None)
+            return next((e for e in entries if e["f"] in funcs and not e.get("n")), None)
 
         def structure():
             if untraced:
@@ -835,7 +856,7 @@ class Gui:
             if not entries:
                 raise EditError("this note is not written in the code the page ran (a signal, a loaded file or an old run), "
                                 "so it cannot be edited here")
-            return entries[0]
+            return next(e for e in entries if not e.get("n"))
 
         def grid_of(loc):
             tokens = flat_tokens(original.get(loc) or self.loc_info[loc]["text"])
@@ -888,6 +909,23 @@ class Gui:
                     j = (i + steps) % len(tokens)
                     working[e["i"]] = swap_tokens(working[e["i"]], i, j)
                     notes_done.append(f"moved {tokens[i][2]} by {steps} step{'s' if abs(steps) != 1 else ''}")
+                elif kind == "gain":
+                    e = next((x for x in reversed(entries) if x["f"] == "gain"), None)     # the last gain wins in the note
+                    if e is None:
+                        raise EditError("this note's volume is not written with gain(...) in the code: add .gain(1) to "
+                                        "the pattern first, then drag its top edge")
+                    atom = original[e["i"]][e["a"]:e["b"]]
+                    try:
+                        float(atom)
+                    except ValueError:
+                        raise EditError(f"{atom!r} is not a plain number, so the volume cannot be changed here") from None
+                    new = format_gain(float(act.get("value", 1.0)))
+                    start = e["a"] + (len(working[e["i"]]) - len(original[e["i"]]))
+                    end = start + len(atom)
+                    if not e.get("n") and start > 0 and working[e["i"]][start - 1] == ".":
+                        start -= 1                                              # ".5" is read as "." and "5": take both
+                    working[e["i"]] = replace_range(working[e["i"]], start, end, new)
+                    notes_done.append(f"volume {atom} to {new}")
                 elif kind == "insert":
                     notes_done.append(self._plan_insert(track, act, original, working, grid_of_events=self._string_events))
                 else:
@@ -915,7 +953,7 @@ class Gui:
         choice = None
         for loc in sorted(found):
             info = self.loc_info.get(loc)
-            if info is None:
+            if info is None or info.get("num"):
                 continue
             tokens = flat_tokens(info["text"])
             if tokens is None:
@@ -923,7 +961,7 @@ class Gui:
             grid = infer_grid(grid_of_events(track, loc), tokens)
             if grid is None:
                 continue
-            if (info["func"] == "s") == drum or (drum is False and info["func"] in ("note", "n")):
+            if (drum and info["func"] == "s") or (not drum and info["func"] in ("note", "n")):
                 choice = (loc, info, tokens, grid, found[loc])
                 break
         if choice is None:

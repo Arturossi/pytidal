@@ -150,6 +150,85 @@ class LocStr(str):
         return obj
 
 
+class LocFloat(float):
+    """A decimal number that knows where it was written (see :class:`LocStr`).
+
+    Parameters
+    ----------
+    value : float
+        The number.
+    loc_id : int
+        The id of the place in the text.
+    text : str
+        The characters it was written with (``"0.8"``).
+    """
+
+    loc_id: int
+    loc_text: str
+
+    def __new__(cls, value: float, loc_id: int, text: str):
+        obj = super().__new__(cls, value)
+        obj.loc_id, obj.loc_text = loc_id, text
+        return obj
+
+
+class LocInt(int):
+    """A whole number that knows where it was written (see :class:`LocStr`).
+
+    Parameters
+    ----------
+    value : int
+        The number.
+    loc_id : int
+        The id of the place in the text.
+    text : str
+        The characters it was written with (``"1"``).
+    """
+
+    loc_id: int
+    loc_text: str
+
+    def __new__(cls, value: int, loc_id: int, text: str):
+        obj = super().__new__(cls, value)
+        obj.loc_id, obj.loc_text = loc_id, text
+        return obj
+
+
+def mark_location(value, loc_id: int, text: str | None = None):
+    """Make a string or a number that knows where it was written.
+
+    Parameters
+    ----------
+    value : str, int or float
+        What the code wrote.
+    loc_id : int
+        The id of the place in the text.
+    text : str, optional
+        For a number, the characters it was written with (needed to edit it); ignored for strings.
+
+    Returns
+    -------
+    LocStr, LocInt, LocFloat or object
+        The same value, carrying ``loc_id``; anything else (a ``bool``, a list, ...) is returned unchanged.
+
+    Examples
+    --------
+    >>> from pytidal.mini import mark_location
+    >>> x = mark_location(0.8, 7, "0.8")
+    >>> (x + 1, x.loc_id, x.loc_text)
+    (1.8, 7, '0.8')
+    """
+    if isinstance(value, str):
+        return LocStr(value, loc_id)
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int):
+        return LocInt(value, loc_id, text if text is not None else str(value))
+    if isinstance(value, float):
+        return LocFloat(value, loc_id, text if text is not None else repr(float(value)))
+    return value
+
+
 class _Parser:
     def __init__(self, src: str, loc_id: int | None = None):
         self.src = src

@@ -759,6 +759,8 @@ $("panel-keys").innerHTML = `<table class="keys-table">
 <tr><td><kbd>Ctrl</kbd>+<kbd>/</kbd></td><td>comment or uncomment the lines</td></tr>
 <tr><td><kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd></td><td>indent / unindent</td></tr>
 <tr><td><kbd>Ctrl</kbd>+<kbd>S</kbd></td><td>save the file (and run it, if "run on save" is ticked)</td></tr>
+<tr><td>roll: drag a note</td><td>up or down: its pitch; sideways: move it to another step; <kbd>Delete</kbd>: make it a rest; double-click an empty step: add a note</td></tr>
+<tr><td>roll: drag a note's top edge</td><td>its volume: the number of its <code>gain(...)</code> in the code is rewritten (the cursor shows two arrows on the edge)</td></tr>
 <tr><td>drag the pin on the timeline</td><td>scrub through the song (it jumps when you let go; a paused song stays paused). Clicking anywhere on the bar moves the pin there</td></tr>
 <tr><td>click the piano roll</td><td>jump there; drag the background to look around; <kbd>Ctrl</kbd>+wheel zooms; the <b>follow</b> button keeps the playhead in view</td></tr>
 <tr><td>click a note</td><td>select it: the characters of the code that make it light up in the editor</td></tr>
@@ -1110,19 +1112,25 @@ function drawRoll() {
     const x0 = x(n.a), x1 = x(n.b); if (x1 < LABEL_W || x0 > w) continue;
     const y = n.d ? drumTop + drums.indexOf(n.k) * rowH : yMel(n.k);
     const name = tracks[n.t], on = audible[name] !== false, playing = pos >= n.a && pos < n.b && !st.paused;
-    ctx.globalAlpha = (on ? 0.35 + 0.65 * Math.min(n.g, 1) : 0.18) + (playing ? 0.25 : 0);
+    const volumeDrag = R._drag && R._drag.kind === "gain" && R._drag.note === n ? R._drag : null;
+    const gv = volumeDrag ? volumeDrag.gain : n.g;                          // while its volume is dragged, show the new one
+    ctx.globalAlpha = (on ? 0.35 + 0.65 * Math.min(gv, 1) : 0.18) + (playing ? 0.25 : 0);
     ctx.fillStyle = PALETTE[n.t % PALETTE.length];
     const bw = n.d ? Math.max(4, Math.min(x1 - x0, rowH + 2)) : Math.max(2, x1 - x0 - 1);
-    const full = Math.max(2, rowH - 2), hh = Math.max(2, full * (0.4 + 0.6 * Math.min(n.g, 1)));   // a louder note is a taller bar
+    const full = Math.max(2, rowH - 2), hh = Math.max(2, full * (0.4 + 0.6 * Math.min(gv, 1)));   // a louder note is a taller bar
     ctx.fillRect(x0, y + 1 + (full - hh) / 2, bw, hh);
     R._rects.push({ x0, x1: x0 + Math.max(bw, 6), y0: y, y1: y + rowH, note: n });
     if (R.sel && R.sel.t === n.t && R.sel.a === n.a && R.sel.k === n.k) {                 // the selected note: an outline
       ctx.globalAlpha = 1; ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 1.5; ctx.strokeRect(x0 - 1, y, Math.max(bw, 6) + 2, rowH);
     }
     if (!n.d && bw > 22 && rowH > 9) { ctx.globalAlpha = 0.9; ctx.fillStyle = "#000"; ctx.font = "9px system-ui"; ctx.fillText(n.l, x0 + 2, y + rowH - 4); }
+    if (volumeDrag && volumeDrag.moved) {                                    // the number being set, above the note
+      ctx.globalAlpha = 1; ctx.fillStyle = "#fff"; ctx.font = "11px system-ui";
+      ctx.fillText(volumeDrag.gain.toFixed(2), x0, y - 3);
+    }
   }
   // the note being dragged: where it would land
-  if (R._drag && R._drag.moved) {
+  if (R._drag && R._drag.moved && R._drag.kind !== "gain") {
     const n = R._drag.note, w0 = Math.max(n.b - n.a, 1 / 64);
     const gx = x(n.a + R._drag.steps * w0), gy = (n.d ? drumTop + drums.indexOf(n.k) * rowH : yMel(n.k)) - R._drag.dsemi * rowH;
     ctx.globalAlpha = 0.85; ctx.fillStyle = PALETTE[n.t % PALETTE.length];
@@ -1145,14 +1153,30 @@ function drawRoll() {
    editor (so Ctrl+Z undoes it) and runs the block again. Where that is not possible, it says why. */
 let drag = null;
 function rollPoint(e) { const r = rc.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
-function hitNote(e) {
+function hitRect(e) {
   const p = rollPoint(e);
-  for (let i = (R._rects || []).length - 1; i >= 0; i--) { const q = R._rects[i]; if (p.x >= q.x0 && p.x <= q.x1 && p.y >= q.y0 && p.y <= q.y1) return q.note; }
+  for (let i = (R._rects || []).length - 1; i >= 0; i--) { const q = R._rects[i]; if (p.x >= q.x0 && p.x <= q.x1 && p.y >= q.y0 && p.y <= q.y1) return q; }
   return null;
 }
+function hitNote(e) { const q = hitRect(e); return q ? q.note : null; }
+/* the top edge of a note is its volume handle (when the code writes the note's gain as a number) */
+function hasGain(n) { return (n.x || []).some((x) => x.f === "gain" && x.i); }
+function onTopEdge(e, q) { return rollPoint(e).y - q.y0 <= 4; }
 function rollMessage(text, error) { R.msg = { text, error: !!error, until: performance.now() + 7000 }; }
+rc.addEventListener("mousemove", (e) => {
+  if (drag) return;
+  const q = hitRect(e);
+  rc.style.cursor = q && hasGain(q.note) && onTopEdge(e, q) ? "ns-resize" : "";
+});
 rc.addEventListener("mousedown", (e) => {
-  const hit = e.button === 0 && !e.ctrlKey && !e.shiftKey ? hitNote(e) : null;
+  const q = e.button === 0 && !e.ctrlKey && !e.shiftKey ? hitRect(e) : null, hit = q ? q.note : null;
+  if (hit && hasGain(hit) && onTopEdge(e, q)) {                    // drag the top edge: the note's volume
+    selectNote(hit);
+    R._frozenLeft = R.left;
+    drag = { kind: "gain", note: hit, y: e.clientY, g0: hit.g, moved: false };
+    R._drag = { kind: "gain", note: hit, gain: hit.g, moved: false };
+    return;
+  }
   if (hit) {
     selectNote(hit);
     R._frozenLeft = R.left;
@@ -1165,6 +1189,12 @@ rc.addEventListener("mousedown", (e) => {
 window.addEventListener("mousemove", (e) => {
   if (!drag) return;
   const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  if (drag.kind === "gain") {                                      // 80 pixels up or down is 1.0 of volume
+    if (Math.abs(dy) > 2) drag.moved = true;
+    R._drag.moved = drag.moved;
+    R._drag.gain = Math.min(2, Math.max(0, drag.g0 - dy / 80));
+    return;
+  }
   if (drag.kind === "note") {
     if (Math.abs(dx) > 4 || Math.abs(dy) > 4) drag.moved = true;
     const g = R._geom || { plotW: 400 }, rows = R._rows || { rowH: 10 }, n = drag.note, w0 = Math.max(n.b - n.a, 1 / 64);
@@ -1178,6 +1208,12 @@ window.addEventListener("mousemove", (e) => {
 });
 window.addEventListener("mouseup", (e) => {
   if (!drag) return; const d = drag; drag = null;
+  if (d.kind === "gain") {
+    const change = R._drag; R._drag = null; R._frozenLeft = null;
+    if (!d.moved || Math.abs(change.gain - d.g0) < 0.005) return;
+    applyRollEdit(d.note, [{ action: "gain", value: change.gain }]);
+    return;
+  }
   if (d.kind === "note") {
     const change = R._drag; R._drag = null; R._frozenLeft = null;
     if (!d.moved || (!change.steps && !change.dsemi)) return;
@@ -1234,7 +1270,8 @@ function selectNote(note) {
     const line = lineCol(S.selRanges[0][0]).line;
     if (line < Math.round(ta.scrollTop / 20) + 2 || line > Math.round(ta.scrollTop / 20) + Math.floor(ta.clientHeight / 20) - 2) ta.scrollTop = Math.max(0, (line - 6) * 20);
     syncScroll();
-    rollMessage(`${note.l}: the code is lit in the editor. Drag to change it, Delete removes it.`, false);
+    rollMessage(`${note.l}: the code is lit in the editor. Drag to change it, Delete removes it.` +
+      (hasGain(note) ? " Drag its top edge for the volume." : ""), false);
   } else {
     rollMessage(`${note.l}: this note is not written as text in the code the page ran, so it cannot be edited here`, false);
   }

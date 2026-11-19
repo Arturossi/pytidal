@@ -1857,6 +1857,9 @@ def reify(x) -> Pattern:
 
         loc = getattr(x, "loc_id", None)           # a string the editor marked with where it sits in the text
         return mini_at(str(x), loc) if loc is not None else mini(x)
+    loc = getattr(x, "loc_id", None)               # a number the editor marked (gain(0.8)): its characters are the origin
+    if loc is not None and isinstance(x, (int, float)):
+        return pure(float(x) if isinstance(x, float) else int(x), ((loc, 0, len(getattr(x, "loc_text", ""))),))
     return pure(x)
 
 

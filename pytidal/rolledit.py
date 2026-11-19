@@ -383,3 +383,26 @@ def step_at(grid: dict, t: float) -> int:
         The index of the step (the sequence repeats, so the answer is always inside it).
     """
     return int((grid["i0"] + round((t - grid["t0"]) / grid["w"])) % grid["n"])
+
+
+def format_gain(value: float) -> str:
+    """Write a volume the way a person would: at most two decimals, no trailing zeros.
+
+    Parameters
+    ----------
+    value : float
+        The volume; it is limited to 0 to 2 (the range of the faders).
+
+    Returns
+    -------
+    str
+        The text to put in the code.
+
+    Examples
+    --------
+    >>> from pytidal.rolledit import format_gain
+    >>> format_gain(0.8), format_gain(1.0), format_gain(0.333), format_gain(5), format_gain(-1)
+    ('0.8', '1', '0.33', '2', '0')
+    """
+    text = f"{min(max(float(value), 0.0), 2.0):.2f}".rstrip("0").rstrip(".")
+    return text or "0"
