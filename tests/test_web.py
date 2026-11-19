@@ -518,6 +518,13 @@ class StaticAssetTests(unittest.TestCase):
 
         return (STATIC / name).read_text(encoding="utf-8")
 
+    def test_the_page_has_undo_and_redo_for_the_mixer_and_loops(self):
+        script = self.read("app.js")
+        for needed in ("stepHistory", "remember(", "faderDone(", "Ctrl</kbd>+<kbd>Z</kbd>"):
+            self.assertIn(needed, script)
+        for undoable in ("loop of cycles", "stopping the loop", "of ${name}"):       # loops, mute and solo are remembered
+            self.assertIn(undoable, script)
+
     def test_every_element_the_script_looks_up_exists_in_the_page(self):
         import re
 

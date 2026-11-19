@@ -750,6 +750,7 @@ async function pollExport(job) {
 $("panel-keys").innerHTML = `<table class="keys-table">
 <tr><td><kbd>Ctrl</kbd>+<kbd>Enter</kbd></td><td>run the block under the cursor (blocks are separated by blank lines), or the selection</td></tr>
 <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd></td><td>run the whole file</td></tr>
+<tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd></td><td>outside the editor: undo / redo the last volume, fader, mute, solo or loop change (in the editor they undo and redo text)</td></tr>
 <tr><td><kbd>Ctrl</kbd>+<kbd>.</kbd></td><td>hush: silence everything at once; press again to hear it (nothing is cleared, the song keeps running)</td></tr>
 <tr><td><kbd>Space</kbd></td><td>play / pause (when the cursor is not in the editor: press <kbd>Esc</kbd> to leave it, or click the roll)</td></tr>
 <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd></td><td>play / pause from inside the editor</td></tr>
@@ -922,21 +923,63 @@ function updateTrackMeters(levels) {
     bar.className = x > 0.9 ? "hot" : x > 0.5 ? "warm" : "";
   });
 }
+/* Undo and redo for what the editor's own undo does not cover: the master volume, the faders, mute and solo, loops.
+   Each change leaves a pair of functions (how to go back, how to do it again); Ctrl+Z / Ctrl+Y run them when the
+   cursor is not in the text (in the editor, Ctrl+Z undoes text as usual). */
+const H = { undo: [], redo: [] };
+function remember(label, back, again) {
+  H.undo.push({ label, back, again }); if (H.undo.length > 100) H.undo.shift();
+  H.redo = [];
+}
+async function stepHistory(from, to, verb) {
+  const item = from.pop();
+  if (!item) { log(`nothing to ${verb}`, "dim"); return; }
+  try { await (verb === "undo" ? item.back() : item.again()); to.push(item); log(`${verb === "undo" ? "undone" : "redone"}: ${item.label}`, "dim"); }
+  catch (e) { log(`could not ${verb}: ${e.message}`, "error"); }
+}
+const undoLast = () => stepHistory(H.undo, H.redo, "undo"), redoLast = () => stepHistory(H.redo, H.undo, "redo");
+document.addEventListener("keydown", (e) => {
+  const t = e.target, typing = t === ta || (t.tagName === "INPUT" && !["range", "checkbox", "radio", "button"].includes(t.type)) || t.tagName === "SELECT";
+  if (typing || !(e.ctrlKey || e.metaKey) || e.altKey) return;
+  const key = e.key.toLowerCase();
+  if (key === "z" && !e.shiftKey) { e.preventDefault(); undoLast(); }
+  else if (key === "y" || (key === "z" && e.shiftKey)) { e.preventDefault(); redoLast(); }
+});
+const volumeOf = (track) => { const v = S.st && S.st.volume; return !v ? 1 : track == null ? v.master : (v.tracks[track] != null ? v.tracks[track] : 1); };
+const setVolumeNow = (track, value) => api("/api/volume", { track, value }).then(applyState);
+const faderName = (track) => track == null ? "master volume" : `volume of ${track}`;
+let faderFrom = null;                               // where a fader was when its drag began
+function faderStarts(track) { if (!faderFrom || faderFrom.track !== track) faderFrom = { track, value: volumeOf(track) }; }
+function faderDone(track, now) {
+  const from = faderFrom; faderFrom = null;
+  if (!from || from.track !== track || Math.abs(from.value - now) < 0.005) return;
+  remember(`${faderName(track)} ${Math.round(from.value * 100)}% to ${Math.round(now * 100)}%`,
+           () => setVolumeNow(track, from.value), () => setVolumeNow(track, now));
+}
+function resetFader(track) {
+  const was = volumeOf(track); if (was === 1) return;
+  remember(`${faderName(track)} ${Math.round(was * 100)}% to 100%`, () => setVolumeNow(track, was), () => setVolumeNow(track, 1));
+}
 let volTimer = null;
 function sendVolume(track, value) {
   clearTimeout(volTimer);
   volTimer = setTimeout(() => { api("/api/volume", { track, value }).then(applyState).catch((e) => log(e.message, "error")); }, 40);
 }
-$("master-volume").addEventListener("input", (e) => { $("master-volume-label").textContent = e.target.value + "%"; sendVolume(null, e.target.value / 100); });
-$("master-volume").addEventListener("dblclick", (e) => { e.target.value = 100; sendVolume(null, 1); });
+$("master-volume").addEventListener("input", (e) => { faderStarts(null); $("master-volume-label").textContent = e.target.value + "%"; sendVolume(null, e.target.value / 100); });
+$("master-volume").addEventListener("change", (e) => faderDone(null, e.target.value / 100));
+$("master-volume").addEventListener("dblclick", (e) => { faderFrom = null; resetFader(null); e.target.value = 100; sendVolume(null, 1); });
 $("tracks").addEventListener("input", (e) => {
   const input = e.target.closest("input.vol"); if (!input) return;
-  const el = input.closest(".track"); el.querySelector(".pct").textContent = input.value + "%";
+  const el = input.closest(".track"); faderStarts(el.dataset.n); el.querySelector(".pct").textContent = input.value + "%";
   sendVolume(el.dataset.n, input.value / 100);
+});
+$("tracks").addEventListener("change", (e) => {
+  const input = e.target.closest("input.vol"); if (input) faderDone(input.closest(".track").dataset.n, input.value / 100);
 });
 $("tracks").addEventListener("dblclick", (e) => {
   const input = e.target.closest("input.vol"); if (!input) return;
-  input.value = 100; sendVolume(input.closest(".track").dataset.n, 1);
+  const track = input.closest(".track").dataset.n; faderFrom = null; resetFader(track);
+  input.value = 100; sendVolume(track, 1);
 });
 $("tracks").addEventListener("click", async (e) => {
   const btn = e.target.closest("button");
@@ -946,7 +989,9 @@ $("tracks").addEventListener("click", async (e) => {
     return;
   }
   const name = btn.closest(".track").dataset.n, on = !btn.classList.contains("on");
-  try { applyState(await api(btn.dataset.act === "mute" ? "/api/mute" : "/api/solo", { track: name, on })); } catch (err) { log(err.message, "error"); }
+  const path = btn.dataset.act === "mute" ? "/api/mute" : "/api/solo", change = (value) => api(path, { track: name, on: value }).then(applyState);
+  try { await change(on); remember(`${btn.dataset.act} of ${name} ${on ? "on" : "off"}`, () => change(!on), () => change(on)); }
+  catch (err) { log(err.message, "error"); }
 });
 
 function applyState(st) {
@@ -1056,8 +1101,15 @@ window.addEventListener("mousemove", (e) => {
 window.addEventListener("mouseup", (e) => {
   if (tlRegion) {
     const a = Math.min(tlRegion.from, tlRegion.to), b = Math.max(tlRegion.from, tlRegion.to); tlRegion = null;
-    if (b - a >= 0.25) { transport("loop", a, b); log(`looping cycles ${a} to ${b}`, "dim"); }
-    else { transport("unloop"); log("loop stopped", "dim"); }
+    const before = S.st && S.st.loop ? S.st.loop.slice() : null;
+    const setLoop = (r) => r ? transport("loop", r[0], r[1]) : transport("unloop");
+    if (b - a >= 0.25) {
+      setLoop([a, b]); log(`looping cycles ${a} to ${b}`, "dim");
+      remember(`loop of cycles ${a} to ${b}`, () => setLoop(before), () => setLoop([a, b]));
+    } else if (before) {
+      setLoop(null); log("loop stopped", "dim");
+      remember("stopping the loop", () => setLoop(before), () => setLoop(null));
+    }
     return;
   }
   if (!tlDrag) return;

@@ -1384,6 +1384,14 @@ delete still work there, moving steps does not), the pattern is changed by `ever
 be told apart, or the step is taken. Playback is not interrupted by the edit; follow can be turned off to keep the
 view still while you work.
 
+### Undo and redo
+
+In the editor, `Ctrl+Z` and `Ctrl+Y` undo and redo text, including the edits made from the piano roll. Everywhere else on the
+page they undo and redo the other things you do with the mouse: moving the master volume or a fader (a whole drag is one
+step), double-clicking a fader back to 100 %, mute and solo, and setting or stopping a loop on the timeline. Each step is
+named in the Console ("undone: volume of d1 100% to 40%"). The history is kept while the page is open; reloading starts it
+afresh.
+
 ### Exporting from the page
 
 The **Export** tab does everything the command line renders, with the same code behind it: the whole song, one
