@@ -497,6 +497,35 @@ class FileTests(unittest.TestCase):
         finally:
             srv.close()
 
+    def test_mute_and_solo_are_remembered_with_the_volumes(self):
+        d = tempfile.mkdtemp()
+        for name in ("a.py", "b.py"):
+            with open(os.path.join(d, name), "w", encoding="utf-8") as f:
+                f.write("d1(s('bd'))\nd2(s('hh'))\n")
+        path = os.path.join(d, "a.py")
+        srv = Server(path)
+        try:
+            srv.post("/api/mute", {"track": "d1", "on": True})
+            srv.post("/api/solo", {"track": "d2", "on": True})
+            srv.gui.flush_mix()
+            with open(os.path.join(d, "a.mix.json"), encoding="utf-8") as f:
+                self.assertEqual(json.load(f), {"master": 1.0, "tracks": {}, "muted": ["d1"], "soloed": ["d2"]})
+        finally:
+            srv.close()
+        again = Server(path)
+        try:
+            self.assertEqual((again.sched.muted, again.sched.soloed), ({"d1"}, {"d2"}))
+            again.post("/api/open", {"name": "b.py"})
+            self.assertEqual((again.sched.muted, again.sched.soloed), (set(), set()))       # b has its own (none)
+            again.post("/api/open", {"name": "a.py"})
+            self.assertEqual((again.sched.muted, again.sched.soloed), ({"d1"}, {"d2"}))
+            again.post("/api/mute", {"track": "d1", "on": False})
+            again.post("/api/solo", {"track": "d2", "on": False})
+            again.gui.flush_mix()
+            self.assertFalse(os.path.exists(os.path.join(d, "a.mix.json")))                  # all defaults: no file
+        finally:
+            again.close()
+
     def test_examples_are_listed_and_read_but_nothing_else_can_be(self):
         srv = Server()
         try:
@@ -522,8 +551,10 @@ class StaticAssetTests(unittest.TestCase):
         script = self.read("app.js")
         for needed in ("stepHistory", "remember(", "faderDone(", "Ctrl</kbd>+<kbd>Z</kbd>"):
             self.assertIn(needed, script)
-        for undoable in ("loop of cycles", "stopping the loop", "of ${name}"):       # loops, mute and solo are remembered
+        for undoable in ("loop of cycles", "stopping the loop", "of ${name}", "tempo ${bpmText"):   # loops, mute, solo, tempo
             self.assertIn(undoable, script)
+        self.assertIn('id="btn-tap"', self.read("index.html"))                                   # and tap tempo is on the page
+        self.assertIn('$("btn-tap")', script)
 
     def test_every_element_the_script_looks_up_exists_in_the_page(self):
         import re

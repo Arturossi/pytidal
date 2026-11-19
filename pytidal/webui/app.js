@@ -750,7 +750,7 @@ async function pollExport(job) {
 $("panel-keys").innerHTML = `<table class="keys-table">
 <tr><td><kbd>Ctrl</kbd>+<kbd>Enter</kbd></td><td>run the block under the cursor (blocks are separated by blank lines), or the selection</td></tr>
 <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd></td><td>run the whole file</td></tr>
-<tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd></td><td>outside the editor: undo / redo the last volume, fader, mute, solo or loop change (in the editor they undo and redo text)</td></tr>
+<tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd></td><td>outside the editor: undo / redo the last volume, fader, mute, solo, tempo or loop change (in the editor they undo and redo text)</td></tr>
 <tr><td><kbd>Ctrl</kbd>+<kbd>.</kbd></td><td>hush: silence everything at once; press again to hear it (nothing is cleared, the song keeps running)</td></tr>
 <tr><td><kbd>Space</kbd></td><td>play / pause (when the cursor is not in the editor: press <kbd>Esc</kbd> to leave it, or click the roll)</td></tr>
 <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd></td><td>play / pause from inside the editor</td></tr>
@@ -889,7 +889,32 @@ function sectionJump(dir) {
 }
 $("btn-prev").onclick = () => sectionJump(-1);
 $("btn-next").onclick = () => sectionJump(1);
-$("cps").addEventListener("change", async (e) => { try { applyState(await api("/api/cps", { cps: parseFloat(e.target.value) })); } catch (err) { log(err.message, "error"); } });
+const setCps = async (cps) => applyState(await api("/api/cps", { cps }));
+const bpmText = (cps) => Math.round(cps * 240) + " bpm";
+$("cps").addEventListener("change", async (e) => {
+  const from = S.st ? S.st.cps : null, to = parseFloat(e.target.value);
+  try {
+    await setCps(to);
+    if (from != null && Math.abs(from - to) > 1e-6) remember(`tempo ${bpmText(from)} to ${bpmText(to)}`, () => setCps(from), () => setCps(to));
+  } catch (err) { log(err.message, "error"); }
+});
+/* Tap tempo: tap the button on the beat (a quarter note); the tempo is the average gap of the last taps. A run of taps is one undo step. */
+let taps = [], tapFrom = null, tapTo = null, tapTimer = null;
+$("btn-tap").onclick = () => {
+  const now = performance.now();
+  if (taps.length && now - taps[taps.length - 1] > 2000) taps = [];
+  taps = [...taps, now].slice(-6);
+  if (taps.length < 2 || !S.st) return;
+  const gap = (taps[taps.length - 1] - taps[0]) / (taps.length - 1);                // milliseconds per beat
+  const cps = Math.min(5, Math.max(0.05, Math.round(60000 / gap / 240 * 100) / 100));
+  if (tapFrom === null) tapFrom = S.st.cps;
+  tapTo = cps; setCps(cps).catch((err) => log(err.message, "error"));
+  clearTimeout(tapTimer);
+  tapTimer = setTimeout(() => {
+    const from = tapFrom, to = tapTo; tapFrom = null;
+    if (Math.abs(from - to) > 1e-6) remember(`tempo ${bpmText(from)} to ${bpmText(to)} (tapped)`, () => setCps(from), () => setCps(to));
+  }, 2200);
+};
 
 let tracksKey = "";
 function renderTracks(st) {

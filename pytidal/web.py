@@ -754,20 +754,25 @@ class Gui:
         return Path(self.path).with_suffix(".mix.json") if self.path else None
 
     def load_mix(self) -> None:
-        """Take the master volume and the track faders from the song's ``.mix.json`` (defaults if there is none).
+        """Take the volumes, the faders and the muted and soloed tracks from the song's ``.mix.json``.
 
-        A missing, damaged or odd file is ignored; values are limited to 0 to 2.
+        Without the file everything is back to the defaults (nothing muted, every volume 1). A missing, damaged or odd file
+        is ignored; volumes are limited to 0 to 2.
         """
-        master, tracks = 1.0, {}
+        master, tracks, muted, soloed = 1.0, {}, set(), set()
         path = self.mix_path()
         if path is not None and path.is_file():
             try:
                 data = json.loads(path.read_text(encoding="utf-8"))
                 master = min(max(float(data.get("master", 1.0)), 0.0), 2.0)
                 tracks = {str(k): min(max(float(v), 0.0), 2.0) for k, v in dict(data.get("tracks") or {}).items()}
+                muted = {str(n) for n in list(data.get("muted") or [])}
+                soloed = {str(n) for n in list(data.get("soloed") or [])}
             except (OSError, ValueError, TypeError, AttributeError):
-                master, tracks = 1.0, {}
+                master, tracks, muted, soloed = 1.0, {}, set(), set()
         self.volume, self.track_volume = master, tracks
+        self.sched.muted, self.sched.soloed = muted, soloed                 # and which tracks were muted or soloed
+        self.sched._silencing_changed()
         mixer = getattr(self.sched.sink, "mixer", None)
         if mixer is not None:
             for name in set(mixer.track_volume) | set(tracks):          # tracks of an earlier song go back to 1
@@ -787,7 +792,7 @@ class Gui:
             self._mix_timer.start()
 
     def flush_mix(self) -> None:
-        """Write the volume settings now (they are deleted again when everything is back to 1)."""
+        """Write the volume, fader, mute and solo settings now (the file is deleted when everything is back to the defaults)."""
         with self._mix_lock:
             if self._mix_timer is not None:
                 self._mix_timer.cancel()
@@ -796,12 +801,17 @@ class Gui:
         if path is None:
             return
         tracks = {k: round(v, 3) for k, v in self.track_volume.items() if v != 1.0}
+        muted, soloed = sorted(self.sched.muted), sorted(self.sched.soloed)
         try:
-            if self.volume == 1.0 and not tracks:
+            if self.volume == 1.0 and not tracks and not muted and not soloed:
                 path.unlink(missing_ok=True)
             else:
-                path.write_text(json.dumps({"master": round(self.volume, 3), "tracks": tracks}, indent=2) + "\n",
-                                encoding="utf-8")
+                data = {"master": round(self.volume, 3), "tracks": tracks}
+                if muted:
+                    data["muted"] = muted
+                if soloed:
+                    data["soloed"] = soloed
+                path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
         except OSError:
             pass                                                         # an unwritable folder must not stop the music
 
@@ -1648,12 +1658,14 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                 return self._json(g.transport(str(body.get("action", "")), body.get("cycle"), body.get("end")))
             if route == "/api/mute":
                 (g.sched.mute if body.get("on", True) else g.sched.unmute)(str(body["track"]))
+                g._save_mix_soon()
                 return self._json(g.state())
             if route == "/api/solo":
                 if body.get("on", True):
                     g.sched.solo(str(body["track"]))
                 else:
                     g.sched.unsolo()
+                g._save_mix_soon()
                 return self._json(g.state())
             if route == "/api/export":
                 try:

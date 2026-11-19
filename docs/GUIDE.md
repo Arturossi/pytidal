@@ -1342,6 +1342,12 @@ the **pin on the timeline can be dragged** to scrub through the song (it jumps w
 chorus, edit, and press play. For code, the same moves exist on the scheduler: `scheduler.pause()`, `.resume()`,
 `.seek(cycle)`, `.rewind()`.
 
+### Tempo and tapping
+
+Type a tempo in the box next to the clock (in cycles per second; the box beside it shows beats per minute), or press **Tap**
+on the beat: a few taps on the quarter notes set the tempo from the average gap (a pause of two seconds starts a new run).
+A whole run of taps is one undo step.
+
 ### Looping a stretch
 
 Hold `Shift` and drag along the timeline to pick a stretch (it snaps to sixteenths of a cycle): it is shaded on the
@@ -1359,9 +1365,9 @@ section `loop("chorus")` does it.
   (click again to release): double-clicking an empty place on the roll puts the new note there.
 - This is for listening. The faders do **not** change your code and are ignored by the export, which renders the
   song as written. Put the level you want in the code with `.gain(...)` and it is heard and exported.
-- The master volume and the faders are **remembered** for each song in a small `song.mix.json` next to the song file, and
-  come back when you start pytidal with it or open it from the **Open** list. When everything is back at 100 % the file is
-  removed again.
+- The master volume, the faders and which tracks are **muted or soloed** are remembered for each song in a small
+  `song.mix.json` next to the song file, and come back when you start pytidal with it or open it from the **Open** list.
+  When everything is back to the defaults the file is removed again.
 
 ### Editing on the piano roll
 
@@ -1388,7 +1394,7 @@ view still while you work.
 
 In the editor, `Ctrl+Z` and `Ctrl+Y` undo and redo text, including the edits made from the piano roll. Everywhere else on the
 page they undo and redo the other things you do with the mouse: moving the master volume or a fader (a whole drag is one
-step), double-clicking a fader back to 100 %, mute and solo, and setting or stopping a loop on the timeline. Each step is
+step), double-clicking a fader back to 100 %, mute and solo, and changing the tempo (typed, or tapped), and setting or stopping a loop on the timeline. Each step is
 named in the Console ("undone: volume of d1 100% to 40%"). The history is kept while the page is open; reloading starts it
 afresh.
 
