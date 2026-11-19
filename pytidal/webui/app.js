@@ -806,7 +806,7 @@ $("panel-keys").innerHTML = `<table class="keys-table">
 <tr><td><kbd>Ctrl</kbd>+<kbd>S</kbd></td><td>save the file (and run it, if "run on save" is ticked)</td></tr>
 <tr><td>roll: drag a note</td><td>up or down: its pitch; sideways: move it to another step; <kbd>Delete</kbd>: make it a rest; double-click an empty step: add a note</td></tr>
 <tr><td>roll: <kbd>Shift</kbd>+click notes</td><td>select several; drag one up or down to move them all, <kbd>Delete</kbd> removes them, <kbd>Esc</kbd> unselects</td></tr>
-<tr><td>roll: <b>hear</b> button</td><td>when on, a note is played once as you select it and as you drag it across rows (off: silent editing)</td></tr>
+<tr><td>roll: <b>hear</b> button</td><td>when on, a note is played once as you select it, as you drag it across rows and as you drag its volume (off: silent editing)</td></tr>
 <tr><td>roll: drag a note's top edge</td><td>its volume: the number of its <code>gain(...)</code> in the code is rewritten (the cursor shows two arrows on the edge)</td></tr>
 <tr><td><kbd>Shift</kbd>+drag on the timeline</td><td>loop that stretch (it is shaded on the timeline and the roll); <kbd>Shift</kbd>+click on the timeline stops looping</td></tr>
 <tr><td>drag the pin on the timeline</td><td>scrub through the song (it jumps when you let go; a paused song stays paused). Clicking anywhere on the bar moves the pin there</td></tr>
@@ -1307,11 +1307,12 @@ let drag = null;
 /* Hearing a note: selecting a note or dragging it to another row plays it once (outside the song), so it can be edited by ear. */
 let hearNotes = true, lastAudition = 0;
 try { hearNotes = localStorage.getItem("pytidal.hear") !== "0"; } catch (e) { /* no storage: stay on */ }
-function audition(n, key) {
+function audition(n, key, gain) {
   const now = performance.now();
   if (!hearNotes || now - lastAudition < 70) return;
   lastAudition = now;
-  const body = n.d ? { s: n.s || n.l, gain: n.g } : { s: n.s || "sine", note: key, gain: n.g };
+  const g = Math.round((gain != null ? gain : n.g) * 100) / 100;   // a volume being dragged is heard at its new value
+  const body = n.d ? { s: n.s || n.l, gain: g } : { s: n.s || "sine", note: key, gain: g };
   if (n.d && n.s === "gm_drums") body.note = n.k;
   api("/api/audition", body).catch(() => { /* a note that cannot be played is not worth a message */ });
 }
@@ -1374,6 +1375,9 @@ window.addEventListener("mousemove", (e) => {
     if (Math.abs(dy) > 2) drag.moved = true;
     R._drag.moved = drag.moved;
     R._drag.gain = Math.min(2, Math.max(0, drag.g0 - dy / 80));
+    if (drag.moved && Math.abs(R._drag.gain - (drag.heard != null ? drag.heard : drag.g0)) >= 0.1) {
+      drag.heard = R._drag.gain; audition(drag.note, drag.note.k, R._drag.gain);                  // every tenth of volume is heard
+    }
     return;
   }
   if (drag.kind === "note") {
