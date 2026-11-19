@@ -1,0 +1,21 @@
+__pycache__/
+*.pyc
+# soundfonts keep their own licences (and are big): never commit them
+soundfonts/
+*.sf2
+*.sf3
+# rendered audio is easy to regenerate
+*.wav
+*.ogg
+*.flac
+*.mp3
+
+# built documentation, exports, packaging leftovers
+docs/_build/
+exports/
+listen/
+*.egg-info/
+build/
+dist/
+.venv/
+*.mid

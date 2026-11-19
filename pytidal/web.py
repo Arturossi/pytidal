@@ -1,0 +1,1526 @@
+"""A browser front end: a code editor, a live piano roll and a player, served from your own computer.
+
+.. code-block:: console
+
+   python -m pytidal song.py --gui --sink audio        # prints a link, opens the browser
+
+The page talks to a small web server that runs inside pytidal (standard library only). It listens on ``127.0.0.1``, so
+only programs on this computer can reach it, and every request has to carry a random token that is part of the link
+(the editor can run Python, so this matters). It shows what the :class:`~pytidal.scheduler.Scheduler` is doing and sends
+your commands to it.
+
+The main routes, all under ``/api`` and all needing the token:
+
+* ``GET /events``: a live stream: position, levels, scope, what is sounding
+* ``GET /state``, ``/symbols``: the transport and tracks; names and help for the editor
+* ``GET /roll``: the notes between two cycles (``from``, ``to``)
+* ``GET /file``, ``/songs``: the song file; the songs of its folder
+* ``GET /export_info``, ``/export``: what can be exported; the progress of a job
+* ``POST /run``, ``/lint``: run code; check code without running it
+* ``POST /transport``: play, pause, stop, seek, toggle, hush, quiet
+* ``POST /volume``: the master volume and the track faders
+* ``POST /roll_edit``: plan the code change a piano roll edit stands for
+* ``POST /open``, ``/save``: open a song of the folder; save the editor's text
+* ``POST /export``: start an export
+"""
+from __future__ import annotations
+
+import ast
+import collections
+import contextlib
+import http.server
+import io
+import itertools
+import json
+import os
+import re
+import secrets
+import socketserver
+import sys
+import threading
+import time
+import traceback
+import urllib.parse
+from fractions import Fraction
+from pathlib import Path
+
+import numpy as np
+
+from .controls import as_params
+from .mini import LocStr
+
+STATIC = Path(__file__).parent / "webui"
+ROOT = Path(__file__).resolve().parent.parent
+MAX_BODY = 2_000_000
+MAX_NOTES = 6000
+
+
+# ---- help: names, signatures and descriptions ---------------------------------------------------------------------
+def guide_text() -> str:
+    """The text of the user guide.
+
+    Returns
+    -------
+    str
+        ``docs/GUIDE.md``, or an empty string if the file is not found.
+    """
+    for path in (ROOT / "docs" / "GUIDE.md", Path(__file__).parent / "GUIDE.md"):
+        if path.is_file():
+            return path.read_text(encoding="utf-8")
+    return ""
+
+
+def guide_docs() -> dict:
+    """Read the descriptions of controls and methods from the tables of the guide.
+
+    Help in the editor comes from here, so it stays in step with the documentation.
+
+    Returns
+    -------
+    dict
+        ``{name: description}``. A table row that describes one name is its definition; rows that describe several names
+        only fill the gaps.
+    """
+    docs: dict = {}
+    shared: list = []                                       # rows that describe several names at once
+    for line in guide_text().splitlines():
+        if not line.startswith("| `"):
+            continue
+        cells = [c.strip() for c in re.split(r"(?<!\\)\|", line.strip().strip("|"))]
+        if len(cells) < 2:
+            continue
+        description = " ".join(cells[1:]).replace("\\|", "|")
+        names = []
+        for span in re.findall(r"`([^`]+)`", cells[0]):
+            m = re.match(r"([A-Za-z_][\w]*)", span)
+            if m:
+                names.append(m.group(1))
+        if len(names) == 1:
+            docs.setdefault(names[0], description)          # a row about one thing is its definition
+        else:
+            shared.append((names, description))
+    for names, description in shared:                       # rows about several things only fill the gaps
+        for name in names:
+            docs.setdefault(name, description)
+    return docs
+
+
+# controls the guide only describes together with their main control, in a sentence of their own here
+EXTRA_DOCS = {
+    "chorusrate": "speed of the chorus wobble in Hz (default 0.8); goes with chorus",
+    "chorusdepth": "how far the chorus wobbles, 0..1 (default 0.5); goes with chorus",
+    "fadefrom": "gain at the start of each note (what fade_in, fade_out and crossfade_loop write); the note ramps to fadeto",
+    "fadeto": "gain at the end of each note, held after it; the note ramps there from fadefrom",
+    "flangerdelay": "the flanger's base delay in milliseconds (default 2); goes with flanger",
+    "flangerdepth": "how far the flanger sweeps, 0..1 (default 0.8); goes with flanger",
+    "flangerfeedback": "the flanger's repeats, 0..0.95 (default 0.4); goes with flanger",
+    "fmh": "FM harmonic ratio (default 1); goes with fm",
+    "lpattack": "filter envelope attack in seconds (default 0.005); goes with lpenv",
+    "lpdecay": "filter envelope decay in seconds (default 0.2); goes with lpenv",
+    "lpsustain": "filter envelope sustain level (default 0); goes with lpenv",
+    "lprelease": "filter envelope release in seconds (default 0.1); goes with lpenv",
+    "lplfodepth": "depth of the cutoff LFO in octaves (default 1); goes with lplfo",
+    "pandepth": "how far the auto-pan swings, 0..1 (default 0.5); goes with panlfo",
+    "pdecay": "seconds for the pitch envelope to settle (default 0.12); goes with penv",
+    "phasercenter": "centre frequency of the phaser sweep in Hz (default 1000); goes with phaser",
+    "phaserdepth": "phaser strength, 0..1 (default 0.75); goes with phaser",
+    "phasersweep": "width of the phaser sweep in Hz (default 1500); goes with phaser",
+    "ringdepth": "how much ring modulation is mixed in, 0..1 (default 1); goes with ring",
+    "tremolodepth": "tremolo depth, 0..1 (default 0.5); goes with tremolo",
+    "vibratodepth": "vibrato depth in cents (default 30); goes with vibrato",
+}
+
+
+def _doc_for(name: str, docs: dict, fallback: str = "") -> str:
+    from .controls import _ALIASES
+
+    if name in docs:
+        return docs[name]
+    if name in EXTRA_DOCS:
+        return EXTRA_DOCS[name]
+    if name in _ALIASES and _ALIASES[name] != name:
+        target = _doc_for(_ALIASES[name], docs)
+        return f"another name for {_ALIASES[name]}" + (f": {target}" if target else "")
+    return fallback
+
+
+def _signature(obj, drop=("self", "_name")) -> str:
+    import inspect
+
+    try:
+        params = [p for p in inspect.signature(obj).parameters.values() if p.name not in drop]
+    except (TypeError, ValueError):
+        return ""
+    out = []
+    for p in params:
+        text = p.name
+        if p.kind == p.VAR_POSITIONAL:
+            text = "*" + text
+        elif p.kind == p.VAR_KEYWORD:
+            text = "**" + text
+        if p.default is not p.empty:
+            text += f"={p.default!r}"
+        out.append(text)
+    return "(" + ", ".join(out) + ")"
+
+
+def _first_paragraph(obj) -> str:
+    import inspect
+
+    doc = inspect.getdoc(obj) or ""
+    return doc.split("\n\n")[0].replace("\n", " ").strip()
+
+
+def build_symbols(ns: dict) -> dict:
+    """Everything the editor needs for completion and help.
+
+    Parameters
+    ----------
+    ns : dict
+        The namespace the song code runs in (see :func:`pytidal.repl.build_namespace`).
+
+    Returns
+    -------
+    dict
+        Plain JSON data: ``top`` (the names of the namespace with their signature and description), ``methods`` (the methods
+        and controls of a pattern), ``sounds``, ``scales``, ``arp`` modes, ``kits``, ``vowels``, fade ``curves`` and the
+        ``controls``.
+    """
+    from .audio import DRUM_ALIASES, DRUMS, INSTRUMENT_NAMES, WAVES
+    from .controls import CONTROL_NAMES, SCALES, _ALIASES
+    from .more import FADE_CURVES
+    from .pattern import _ARP_MODES, Pattern
+    from .samples import sample_names
+    from .sf2 import GM_NAMES, KITS, PIECES
+
+    docs = guide_docs()
+    controls = set(CONTROL_NAMES) | set(_ALIASES)
+    methods = []
+    for name in sorted(n for n in dir(Pattern) if not n.startswith("_")):
+        obj = getattr(Pattern, name)
+        if not callable(obj):
+            continue
+        kind = "control" if name in controls else "method"
+        doc = _doc_for(name, docs, _first_paragraph(obj))
+        methods.append({"name": name, "kind": kind, "sig": _signature(obj), "doc": doc})
+    top = []
+    for name, obj in sorted(ns.items()):
+        if name.startswith("_") or name == "scheduler":
+            continue
+        if isinstance(obj, type):
+            kind = "class"
+        elif callable(obj):
+            kind = "function"
+        else:
+            kind = "pattern"
+        doc = _first_paragraph(obj) if kind != "pattern" else ""
+        top.append({"name": name, "kind": kind, "sig": _signature(obj) if kind != "pattern" else "",
+                    "doc": _doc_for(name, docs, doc or ("a continuous pattern from 0 to 1" if kind == "pattern" else ""))})
+    sounds = sorted(set(DRUMS) | set(DRUM_ALIASES) | set(WAVES) | set(INSTRUMENT_NAMES) | set(PIECES)
+                    | {f"gm_{n}" for n in GM_NAMES} | {"gm_drums"} | set(sample_names()))
+    return {"top": top, "methods": methods, "sounds": sounds, "scales": sorted(SCALES), "arp": sorted(_ARP_MODES),
+            "kits": sorted(set(KITS)), "vowels": ["a", "e", "i", "o", "u"], "curves": list(FADE_CURVES),
+            "controls": sorted(controls)}
+
+
+# ---- which part of the code is playing ------------------------------------------------------------------------------
+def highlight_call_names() -> set:
+    """The calls whose string arguments are patterns.
+
+    Those strings are marked with where they sit in the text, so notes can be traced back to the characters that made them.
+
+    Returns
+    -------
+    set of str
+        The call names: controls, mini-notation functions, constructors and the tracks ``d1`` to ``d12``.
+    """
+    from .controls import CONTROL_NAMES, _ALIASES
+    from .lint import MINI_ONLY, NOTE_FUNCTIONS, SOUND_FUNCTIONS
+
+    return (set(CONTROL_NAMES) | set(_ALIASES) | MINI_ONLY | SOUND_FUNCTIONS | NOTE_FUNCTIONS | {"scale"}
+            | {"mini", "stack", "cat", "seq", "sequence", "fastcat", "slowcat", "timecat", "randcat", "polymeter"}
+            | {f"d{i}" for i in range(1, 13)})
+
+
+class _Locate(ast.NodeTransformer):
+    """Wraps the pattern strings of a piece of code in LocStr(text, id), so every note can be traced back to the
+    characters that made it. register(line, column, function, text) hands out the ids (columns count characters,
+    from 0; function is the name of the call the string is an argument of, such as "note" or "gain")."""
+
+    def __init__(self, source: str, names: set, register):
+        self.lines, self.names, self.register = source.split("\n"), names, register
+
+    def visit_Call(self, node):
+        self.generic_visit(node)
+        f = node.func
+        name = f.attr if isinstance(f, ast.Attribute) else f.id if isinstance(f, ast.Name) else None
+        if name in self.names:
+            node.args = [self._wrap(a, name) for a in node.args]
+        return node
+
+    def _wrap(self, a, func=None):
+        if not (isinstance(a, ast.Constant) and isinstance(a.value, str)) or a.lineno != a.end_lineno:
+            return a
+        line = self.lines[a.lineno - 1]
+        raw = line.encode("utf-8")
+        seg = raw[a.col_offset:a.end_col_offset].decode("utf-8", "ignore")
+        m = re.match(r"""([rRuU]?)(\'\'\'|\"\"\"|'|")""", seg)
+        if not m or "\\" in seg:
+            return a                                                    # escapes would make the offsets differ
+        col = len(raw[:a.col_offset].decode("utf-8", "ignore")) + m.end()
+        loc = self.register(a.lineno, col, func, a.value)
+        call = ast.Call(func=ast.Name(id="__pt_loc", ctx=ast.Load()), args=[a, ast.Constant(loc)], keywords=[])
+        return ast.copy_location(call, a)
+
+
+# ---- exporting from the page ------------------------------------------------------------------------------------
+EXPORT_NAME = re.compile(r"[A-Za-z0-9_\- ]{1,60}")
+AUDIO_FORMATS = ("wav", "ogg", "flac", "mp3")
+
+
+def export_formats() -> dict:
+    """Which audio formats can be written on this computer.
+
+    Returns
+    -------
+    dict
+        ``{"wav": True, "ogg": bool, "flac": bool, "mp3": bool}``: wav always, the others when the ``soundfile`` package or
+        the ``ffmpeg`` program is available.
+    """
+    import importlib.util
+    import shutil
+
+    other = importlib.util.find_spec("soundfile") is not None or shutil.which("ffmpeg") is not None
+    return {"wav": True, "ogg": other, "flac": other, "mp3": other}
+
+
+# ---- the notes of the piano roll ----------------------------------------------------------------------------------
+def roll_notes(patterns: dict, begin: float, end: float, max_notes: int = MAX_NOTES, describe=None) -> dict:
+    """The notes of the piano roll.
+
+    Parameters
+    ----------
+    patterns : dict
+        ``{track name: pattern}``.
+    begin, end : float
+        The span of cycles.
+    max_notes : int
+        Stop after this many notes (a note is added to ``errors["_"]`` saying so).
+    describe : callable, optional
+        ``describe(context)`` returns a list of dicts saying where in the code each note was written, so the roll can edit it.
+
+    Returns
+    -------
+    dict
+        ``{"tracks": [names], "notes": [...], "errors": {...}}``. Each note is ``{"t": track index, "k": row key, "d": drum
+        or unpitched, "a": start, "b": end, "l": label, "s": sound, "g": gain}`` plus ``"x"`` (the places in the code) when
+        ``describe`` is given.
+    """
+    from .midi import drum_key, key_for
+    from .pattern import reify
+    from .samples import find as find_sample
+    from .sf2 import PIECES
+    from .viz import NOTE_NAMES
+
+    drum_names = {v: k for k, v in PIECES.items()}
+    unpitched: dict = {}                                       # sounds without a pitch get a row of their own
+    names = sorted(patterns, key=lambda n: (len(n), n))
+    notes, errors = [], {}
+    for index, name in enumerate(names):
+        try:
+            events = reify(patterns[name]).query_arc(Fraction(begin).limit_denominator(1000),
+                                                     Fraction(end).limit_denominator(1000))
+        except Exception as err:                                  # noqa: BLE001 (a broken pattern must not break the view)
+            errors[name] = f"{type(err).__name__}: {err}"
+            continue
+        for e in events:
+            if e.whole is None or not e.has_onset():
+                continue
+            try:
+                params = as_params(e.value)
+                drum = drum_key(params)
+                sound = str(params.get("s", ""))
+                own = drum is None and (sound.lower() == "noise" or (
+                    params.get("note") is None and find_sample(sound, params) is not None))
+                key = drum if drum is not None else key_for(params)
+            except Exception:                                      # noqa: BLE001
+                continue
+            if own:
+                label = sound.lower()
+                key = unpitched.setdefault(label, 1000 + len(unpitched))
+            else:
+                label = drum_names.get(key, f"k{key}") if drum is not None else f"{NOTE_NAMES[key % 12]}{key // 12 - 1}"
+            item = {"t": index, "k": key, "d": drum is not None or own, "a": float(e.whole.begin),
+                    "b": float(e.whole.end), "l": label, "s": sound, "g": round(float(params.get("gain", 1.0) or 0), 3)}
+            if describe is not None and e.context:
+                item["x"] = describe(e.context)
+            notes.append(item)
+            if len(notes) >= max_notes:
+                errors["_"] = f"showing the first {max_notes} notes"
+                return {"tracks": names, "notes": notes, "errors": errors}
+    return {"tracks": names, "notes": notes, "errors": errors}
+
+
+# ---- the server ---------------------------------------------------------------------------------------------------
+class Gui:
+    """The browser front end for a running scheduler.
+
+    Parameters
+    ----------
+    sched : Scheduler
+        The scheduler to show and to command.
+    ns : dict
+        The namespace the song code runs in (``build_namespace(sched)``).
+    path : str, optional
+        The song file the editor opens and saves.
+    port : int, default 8765
+        The port to listen on; ``0`` picks a free one, and a busy port makes it try the next 20.
+    token : str, optional
+        The secret that must come with every request; random unless given.
+    host : str, default "127.0.0.1"
+        The address to listen on.
+
+    Examples
+    --------
+    .. code-block:: python
+
+       gui = Gui(scheduler, namespace, path="song.py", port=8765)
+       print(gui.start())     # the link; gui.stop() closes it
+    """
+
+    def __init__(self, sched, ns: dict, path: str | None = None, port: int = 8765, token: str | None = None,
+                 host: str = "127.0.0.1"):
+        self.sched, self.ns = sched, ns
+        self.path = os.fspath(path) if path else None
+        self.token = token or secrets.token_urlsafe(12)
+        self.host, self.port_wanted = host, port
+        self.exec_lock = threading.Lock()
+        self._symbols = None
+        self._symbols_for = None
+        self._httpd = None
+        self._thread = None
+        self._samples = np.zeros(0, dtype=np.float32)
+        self._tap_lock = threading.Lock()
+        self._peak = 0.0
+        self.started = time.time()
+        self.runs = 0                                       # how many times code has been run from the page
+        self.startup = (None, "")                           # (run id, text) of the file run when the page opened
+        self.volume = 1.0                                   # the volume knob and the faders, as set from the page
+        self.track_volume: dict = {}
+        self.quiet = False                                  # the Hush button is down: everything is silent, nothing is lost
+        base = Path(self.path).resolve().parent if self.path else Path.cwd()
+        self.export_dir = base / "exports"                  # every export goes into a folder of its own in here
+        self._jobs: dict = {}
+        self._job_counter = itertools.count(1)
+        self._job_lock = threading.Lock()
+        self._loc_ids = itertools.count(1)
+        self.loc_table: dict = {}                           # string id -> (run, line, column of its first character)
+        self.loc_info: dict = {}                            # string id -> {"func": the call it is an argument of, "text"}
+        self._playing = collections.deque()                 # (start, end, context) of notes sent to the sink
+        self._playing_lock = threading.Lock()
+        self.highlight_latency = 0.12                       # seconds between a note being sent and being heard
+
+    # ---- lifecycle ----
+    @property
+    def port(self) -> int:
+        """The port the server listens on (the real one once started)."""
+        return self._httpd.server_address[1] if self._httpd else self.port_wanted
+
+    @property
+    def url(self) -> str:
+        """The link to open in the browser, with the secret token."""
+        return f"http://{self.host}:{self.port}/?t={self.token}"
+
+    def start(self) -> str:
+        """Start the server in a background thread.
+
+        Returns
+        -------
+        str
+            The link to open.
+
+        Raises
+        ------
+        OSError
+            If no port from ``port`` to ``port + 19`` can be opened.
+        """
+        gui = self
+
+        class Handler(_Handler):
+            owner = gui
+
+        class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
+            daemon_threads = True
+            allow_reuse_address = os.name != "nt"          # on Windows that would let two servers share one port
+
+            def handle_error(self, request, client_address):      # a browser tab closing is not an error worth printing
+                if isinstance(sys.exc_info()[1], (ConnectionError, TimeoutError)):
+                    return
+                super().handle_error(request, client_address)
+
+        last = None
+        for port in ([self.port_wanted] if self.port_wanted == 0 else range(self.port_wanted, self.port_wanted + 20)):
+            try:
+                self._httpd = Server((self.host, port), Handler)
+                break
+            except OSError as err:
+                last = err
+        if self._httpd is None:
+            raise OSError(f"could not open a port from {self.port_wanted} up: {last}")
+        mixer = getattr(self.sched.sink, "mixer", None)
+        if mixer is not None:
+            mixer.taps.append(self._tap)
+        self.sched.listeners.append(self._on_event)
+        self.ns["__pt_loc"] = LocStr
+        self._thread = threading.Thread(target=self._httpd.serve_forever, name="pytidal-gui", daemon=True)
+        self._thread.start()
+        return self.url
+
+    def stop(self) -> None:
+        """Stop the server and detach it from the scheduler and the mixer."""
+        if self._httpd:
+            self._httpd.shutdown()
+            self._httpd.server_close()
+            self._httpd = None
+        mixer = getattr(self.sched.sink, "mixer", None)
+        if mixer is not None and self._tap in mixer.taps:
+            mixer.taps.remove(self._tap)
+        if self._on_event in self.sched.listeners:
+            self.sched.listeners.remove(self._on_event)
+
+    # ---- what the page asks for ----
+    def _tap(self, block: np.ndarray) -> None:
+        mono = block.mean(axis=1) if block.ndim == 2 else block
+        with self._tap_lock:
+            self._samples = np.concatenate([self._samples, mono])[-8192:]
+            self._peak = max(self._peak * 0.9, float(np.abs(block).max()))
+
+    def _on_event(self, ev) -> None:
+        """Called by the scheduler for every note sent: remember where in the text it came from, and until when."""
+        if not ev.context:
+            return
+        with self._playing_lock:
+            self._playing.append((ev.time, ev.time + max(ev.duration, 0.12), ev.context))
+            if len(self._playing) > 4000:
+                self._playing.popleft()
+
+    def active_locations(self) -> list:
+        """The characters of the code that are sounding now.
+
+        Returns
+        -------
+        list of list
+            ``[run, line, first column, end column]`` for each piece of text; empty while the song is paused.
+        """
+        if self.sched.paused:
+            with self._playing_lock:
+                self._playing.clear()
+            return []
+        now = time.perf_counter() - self.highlight_latency
+        found, seen = [], set()
+        with self._playing_lock:
+            while self._playing and self._playing[0][1] < now - 2.0:
+                self._playing.popleft()
+            current = [c for t0, t1, c in self._playing if t0 <= now <= t1]
+        for context in current:
+            for loc, a, b in context:
+                where = self.loc_table.get(loc)
+                if where is None:
+                    continue
+                item = (where[0], where[1], where[2] + a, where[2] + b)
+                if item not in seen:
+                    seen.add(item)
+                    found.append(list(item))
+        return found[:300]
+
+    def audio_view(self) -> dict:
+        """A picture of the sound for the meters, scope and spectrum.
+
+        Returns
+        -------
+        dict
+            ``{"peak", "rms", "scope": [...], "spectrum": [...]}``: the level, a short stretch of waveform and 48 spectrum bars
+            from 0 to 1 (all empty until some sound has been heard).
+        """
+        with self._tap_lock:
+            samples = self._samples.copy()
+            peak = self._peak
+        if len(samples) < 1024:
+            return {"peak": 0.0, "rms": 0.0, "scope": [], "spectrum": []}
+        tail = samples[-1024:]
+        spec = np.abs(np.fft.rfft(tail * np.hanning(len(tail))))[1:]
+        edges = np.unique(np.geomspace(1, len(spec), 49).astype(int))
+        bars = [float(spec[a:max(b, a + 1)].max()) for a, b in zip(edges[:-1], edges[1:])]
+        bars = [round(min(max((20 * np.log10(max(v, 1e-9) / 64.0) + 60) / 60, 0.0), 1.0), 3) for v in bars]
+        scope = tail[::8][:128]
+        return {"peak": round(float(peak), 4), "rms": round(float(np.sqrt(np.mean(tail ** 2))), 4),
+                "scope": [round(float(v), 4) for v in scope], "spectrum": bars}
+
+    def state(self) -> dict:
+        """The transport and the tracks, as the page needs them.
+
+        Returns
+        -------
+        dict
+            ``volume`` (master, track faders, whether a mixer exists), ``pos`` (the cycle), ``cps``, ``paused``, ``quiet``,
+            ``length``, ``loop_start``, ``sections``, ``tracks`` (name, muted, soloed, audible), ``version``, ``looping``, ``now``,
+            ``file`` and ``where``.
+        """
+        s = self.sched
+        tracks = []
+        for name in sorted(s.patterns, key=lambda n: (len(n), n)):
+            tracks.append({"name": name, "muted": name in s.muted, "soloed": name in s.soloed,
+                           "audible": s.audible(name)})
+        secs = [[name, float(a), None if b is None else float(b)] for name, a, b in s._sections()]
+        has_mixer = getattr(s.sink, "mixer", None) is not None
+        return {"volume": {"master": self.volume, "tracks": dict(self.track_volume), "available": has_mixer},
+                "pos": float(s.position()), "cps": s.clock.cps, "paused": s.paused, "quiet": self.quiet, "length": None if not s.length else float(s.length),
+                "loop_start": None if not s.loop_start else float(s.loop_start), "sections": secs, "tracks": tracks,
+                "version": s.version, "looping": s._loop is not None, "now": time.time(),
+                "file": os.path.basename(self.path) if self.path else None, "where": s.where()}
+
+    def symbols(self) -> dict:
+        """Names and help for completion in the editor.
+
+        Returns
+        -------
+        dict
+            See :func:`build_symbols`; rebuilt only when you define new names or register samples.
+        """
+        from .samples import sample_names
+
+        key = (len(self.ns), len(sample_names()))             # rebuilt when you define names or register samples
+        if self._symbols is None or self._symbols_for != key:
+            self._symbols = build_symbols(self.ns)
+            self._symbols_for = key
+        return self._symbols
+
+    def lint(self, code: str) -> list:
+        """Check code without running it.
+
+        Parameters
+        ----------
+        code : str
+            The text.
+
+        Returns
+        -------
+        list of dict
+            The problems found (see :func:`pytidal.lint.lint`); names the song has already defined count as known.
+        """
+        from .lint import lint, namespace_names
+
+        return lint(code, namespace_names(), defined=set(self.ns))
+
+    def run(self, code: str, mode: str = "all", first_line: int = 1) -> dict:
+        """Run code in the song's namespace.
+
+        Strings that make patterns are wrapped so that every note can be traced back to the characters that made it (the
+        lit-up code and the piano roll editing use this).
+
+        Parameters
+        ----------
+        code : str
+            The code to run.
+        mode : {'all', 'block'}, default 'all'
+            ``"all"`` runs the whole file (the section names are cleared first); ``"block"`` runs part of it.
+        first_line : int, default 1
+            The line the code starts at in the editor, so errors and positions match the text.
+
+        Returns
+        -------
+        dict
+            ``{"ok": True, "output": text, "run_id": n}``; on an error ``ok`` is false and ``error`` holds ``message``, ``line``,
+            ``col`` and ``trace``.
+        """
+        out = io.StringIO()
+        filename = os.path.basename(self.path) if self.path else "<editor>"
+        with self.exec_lock:
+            if mode == "all":
+                self.sched.clear_marks()                    # the file names its sections afresh every time it runs
+            self.runs += 1
+            run_id = self.runs
+            try:
+                source = "\n" * max(first_line - 1, 0) + code
+
+                def register(line, col, func, text):
+                    loc = next(self._loc_ids)
+                    self.loc_table[loc] = (run_id, line, col)
+                    self.loc_info[loc] = {"func": func, "text": text}
+                    if len(self.loc_table) > 30000:           # forget the oldest strings
+                        for old in sorted(self.loc_table)[:10000]:
+                            self.loc_table.pop(old, None)
+                            self.loc_info.pop(old, None)
+                    return loc
+
+                tree = ast.parse(source, filename)
+                tree = _Locate(source, highlight_call_names(), register).visit(tree)
+                ast.fix_missing_locations(tree)
+                compiled = compile(tree, filename, "exec")
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                    exec(compiled, self.ns)
+                return {"ok": True, "output": out.getvalue(), "run_id": run_id}
+            except SyntaxError as err:
+                return {"ok": False, "output": out.getvalue(), "run_id": run_id,
+                        "error": {"message": f"SyntaxError: {err.msg}", "line": err.lineno or first_line,
+                                  "col": max((err.offset or 1) - 1, 0), "trace": ""}}
+            except BaseException as err:                    # noqa: BLE001 (SystemExit from user code too)
+                line = None
+                for frame in traceback.extract_tb(err.__traceback__):
+                    if frame.filename == filename:
+                        line = frame.lineno
+                text = "".join(traceback.format_exception_only(type(err), err)).strip()
+                return {"ok": False, "output": out.getvalue(), "run_id": run_id,
+                        "error": {"message": text, "line": line or first_line, "col": 0,
+                                  "trace": "".join(traceback.format_exc(limit=-6))}}
+
+    def run_file(self) -> dict:
+        """Run the song file the way the editor's Run all does.
+
+        Returns
+        -------
+        dict
+            The result of :meth:`run`; the text that ran is remembered so the page can map positions to it.
+        """
+        if not self.path:
+            return {"ok": True, "output": ""}
+        text = Path(self.path).read_text(encoding="utf-8")
+        result = self.run(text, "all")
+        self.startup = (result.get("run_id"), text)
+        return result
+
+    def set_volume(self, track, value: float) -> dict:
+        """Set the master volume or one track's fader.
+
+        The volume is for monitoring: it is not part of the song and is ignored when exporting.
+
+        Parameters
+        ----------
+        track : str or None
+            The track name, or ``None`` for the master volume.
+        value : float
+            From 0 to 2; 1 is as the song is written.
+
+        Returns
+        -------
+        dict
+            The new :meth:`state`.
+        """
+        value = min(max(float(value), 0.0), 2.0)
+        mixer = getattr(self.sched.sink, "mixer", None)
+        if track is None:
+            self.volume = value
+            if mixer is not None and not self.quiet:
+                mixer.set_volume(value)
+        else:
+            self.track_volume[str(track)] = value
+            if mixer is not None:
+                mixer.set_track_volume(str(track), value)
+        return self.state()
+
+    def levels(self) -> dict:
+        """How loud each track is now (see :meth:`pytidal.audio.Mixer.levels`).
+
+        Returns
+        -------
+        dict
+            ``{track: loudness}``; empty when the sink has no mixer.
+        """
+        mixer = getattr(self.sched.sink, "mixer", None)
+        return mixer.levels() if mixer is not None else {}
+
+    # ---- the piano roll, and editing the code from it ----
+    def describe_context(self, context) -> list:
+        """Say where in the code a note came from.
+
+        Parameters
+        ----------
+        context : tuple
+            An event's ``context`` (see :attr:`~pytidal.pattern.Event.context`).
+
+        Returns
+        -------
+        list of dict
+            For each place: ``i`` (string id), ``f`` (the call it is an argument of), ``a`` and ``b`` (the atom inside the string),
+            ``t`` (its text), and ``r``, ``l``, ``c`` (the run, line and column where the string begins). An entry with ``i``
+            0 means the rhythm is not written as text.
+        """
+        out = []
+        for loc, a, b in context[:5]:
+            if loc == 0:                                    # the rhythm is not written as text (see UNTRACED)
+                out.append({"i": 0, "f": "", "a": 0, "b": 0, "t": "", "r": 0, "l": 0, "c": 0})
+                continue
+            info, where = self.loc_info.get(loc), self.loc_table.get(loc)
+            if info is None or where is None:
+                continue
+            out.append({"i": loc, "f": info["func"], "a": a, "b": b, "t": info["text"][a:b],
+                        "r": where[0], "l": where[1], "c": where[2]})
+        return out
+
+    def roll(self, begin: float, end: float) -> dict:
+        """The notes between two cycles, with where each came from in the code.
+
+        Parameters
+        ----------
+        begin, end : float
+            The span in cycles (at most 256 cycles are returned).
+
+        Returns
+        -------
+        dict
+            See :func:`roll_notes`.
+        """
+        with self.sched._lock:
+            patterns = dict(self.sched.patterns)
+        return roll_notes(patterns, begin, min(end, begin + 256), describe=self.describe_context)
+
+    def _string_events(self, track: str, loc: int, span=(0, 32)) -> list:
+        """[(atom offset, start, end)] of the notes of a track that its structure string `loc` makes."""
+        from .pattern import reify
+
+        out = []
+        for e in reify(self.sched.patterns[track]).query_arc(Fraction(span[0]), Fraction(span[1])):
+            if e.whole is not None and e.has_onset() and e.context and e.context[0][0] == loc:
+                out.append((e.context[0][1], float(e.whole.begin), float(e.whole.end)))
+        return out
+
+    def plan_edit(self, body: dict) -> dict:
+        """Work out what to change in the code for an edit made on the piano roll.
+
+        Nothing is run or changed here: the page applies the edits to the editor and runs the block again.
+
+        Parameters
+        ----------
+        body : dict
+            ``{"track": name, "note": a note of the roll (with its "x"), "actions": [...]}``. An action is
+            ``{"action": "pitch", "delta": semitones}``, ``{"action": "delete"}``, ``{"action": "move", "steps": n}`` or
+            ``{"action": "insert", "time": cycle, "key": row, "label": drum name, "drum": bool}``.
+
+        Returns
+        -------
+        dict
+            ``{"ok": True, "edits": [{"run", "line", "col", "old", "new", "func"}], "message": text}``: each edit replaces the
+            text of one string of the code (``old``) by a new one.
+
+        Raises
+        ------
+        EditError
+            If the edit cannot be made safely (the rhythm is not plain text, the steps cannot be told apart, the step is taken, ...);
+            the message says what to do by hand.
+        """
+        from .rolledit import (EditError, flat_tokens, infer_grid, replace_range, shift_atom, shift_degree, swap_tokens,
+                               token_index)
+
+        track = str(body.get("track", ""))
+        if track not in self.sched.patterns:
+            raise EditError(f"there is no track {track!r} any more")
+        note = body.get("note") or {}
+        raw = note.get("x") or []
+        untraced = bool(raw) and raw[0].get("i") == 0                       # the rhythm comes from something that is not text
+        entries = [e for e in raw if e.get("i") in self.loc_info]
+        actions = body.get("actions") or []
+        if not actions:
+            raise EditError("no edit was asked for")
+        original = {loc: self.loc_info[loc]["text"] for loc in {e["i"] for e in entries}}
+        working = dict(original)
+        notes_done = []
+
+        def entry(*funcs):
+            return next((e for e in entries if e["f"] in funcs), None)
+
+        def structure():
+            if untraced:
+                raise EditError("the rhythm of this note is not written as text in the code (it comes from a variable or a "
+                                "signal), so it cannot be changed here")
+            if not entries:
+                raise EditError("this note is not written in the code the page ran (a signal, a loaded file or an old run), "
+                                "so it cannot be edited here")
+            return entries[0]
+
+        def grid_of(loc):
+            tokens = flat_tokens(original.get(loc) or self.loc_info[loc]["text"])
+            if tokens is None:
+                raise EditError("this note comes from a sequence with brackets, * / < > or similar: moving steps there is "
+                                "left to the code. (Pitch and delete still work.)")
+            grid = infer_grid(self._string_events(track, loc), tokens)
+            if grid is None:
+                raise EditError("the steps of this pattern cannot be told apart on the roll (it is changed by every, rev, "
+                                "off or the like, or the same text is used in several places); edit the sequence in the code")
+            return tokens, grid
+
+        try:
+            for act in actions:
+                kind = act.get("action")
+                if kind == "pitch":
+                    delta = int(act.get("delta", 0))
+                    if delta == 0:
+                        continue
+                    e = entry("note") or entry("n")
+                    if e is None:
+                        raise EditError("this note's pitch is not written with note(...) or n(...) in the code, so it cannot "
+                                        "be changed here")
+                    text = working[e["i"]]
+                    atom = original[e["i"]][e["a"]:e["b"]]
+                    if e["f"] == "note":
+                        new = shift_atom(atom, delta)
+                    else:
+                        scale = entry("scale")
+                        if scale is None:
+                            raise EditError("n(...) numbers are scale degrees: put .scale(\"C:minor\") after it, or change "
+                                            "the number in the code")
+                        new = shift_degree(atom, delta, float(note["k"]), scale["t"])
+                    start = e["a"] + (len(working[e["i"]]) - len(original[e["i"]]))      # earlier edits of this string shift it
+                    working[e["i"]] = replace_range(text, start, start + len(atom), new)
+                    notes_done.append(f"{atom} to {new}")
+                elif kind == "delete":
+                    e = structure()
+                    atom = original[e["i"]][e["a"]:e["b"]]
+                    start = e["a"] + (len(working[e["i"]]) - len(original[e["i"]]))
+                    working[e["i"]] = replace_range(working[e["i"]], start, start + len(atom), "~")
+                    notes_done.append(f"{atom} deleted")
+                elif kind == "move":
+                    steps = int(act.get("steps", 0))
+                    if steps == 0:
+                        continue
+                    e = structure()
+                    tokens, grid = grid_of(e["i"])
+                    i = token_index(tokens, e["a"])
+                    j = (i + steps) % len(tokens)
+                    working[e["i"]] = swap_tokens(working[e["i"]], i, j)
+                    notes_done.append(f"moved {tokens[i][2]} by {steps} step{'s' if abs(steps) != 1 else ''}")
+                elif kind == "insert":
+                    notes_done.append(self._plan_insert(track, act, original, working, grid_of_events=self._string_events))
+                else:
+                    raise EditError(f"unknown edit {kind!r}")
+        except (KeyError, TypeError, IndexError) as err:
+            raise EditError(f"this note cannot be edited ({type(err).__name__}: {err})") from err
+        edits = []
+        for loc, new in working.items():
+            if new != self.loc_info[loc]["text"]:
+                run_id, line, col = self.loc_table[loc]
+                edits.append({"run": run_id, "line": line, "col": col, "old": self.loc_info[loc]["text"], "new": new,
+                              "func": self.loc_info[loc]["func"]})
+        return {"ok": True, "edits": edits, "message": ", ".join(notes_done) or "nothing to change"}
+
+    def _plan_insert(self, track: str, act: dict, original: dict, working: dict, grid_of_events) -> str:
+        """Put a note into a rest of the plain sequence this track is written with."""
+        from .pattern import reify
+        from .rolledit import EditError, degree_for_key, flat_tokens, infer_grid, key_name, replace_range, step_at
+
+        drum = bool(act.get("drum"))
+        found: dict = {}
+        for e in reify(self.sched.patterns[track]).query_arc(Fraction(0), Fraction(32)):
+            if e.whole is not None and e.has_onset() and e.context:
+                found.setdefault(e.context[0][0], e)
+        choice = None
+        for loc in sorted(found):
+            info = self.loc_info.get(loc)
+            if info is None:
+                continue
+            tokens = flat_tokens(info["text"])
+            if tokens is None:
+                continue
+            grid = infer_grid(grid_of_events(track, loc), tokens)
+            if grid is None:
+                continue
+            if (info["func"] == "s") == drum or (drum is False and info["func"] in ("note", "n")):
+                choice = (loc, info, tokens, grid, found[loc])
+                break
+        if choice is None:
+            raise EditError("this track has no plain sequence like \"c3 e3 ~ g3\" to put the note into: write the note in "
+                            "the code, or add a rest (~) where it should go")
+        loc, info, tokens, grid, sample = choice
+        j = step_at(grid, float(act["time"]))
+        start, end, token = tokens[j]
+        if token != "~":
+            raise EditError("that step already has a note: delete it first, or pick an empty step")
+        key = int(act["key"])
+        if info["func"] == "note":
+            new = key_name(key)
+        elif info["func"] == "n":
+            scale = next((c for c in self.describe_context(sample.context) if c["f"] == "scale"), None)
+            new = degree_for_key(float(key), scale["t"]) if scale else str(key)
+        else:
+            new = str(act.get("label") or "")
+            if not re.fullmatch(r"[A-Za-z0-9_]+", new):
+                raise EditError("pick a row with a drum or a sound name to put the note in")
+        original.setdefault(loc, info["text"])
+        working.setdefault(loc, info["text"])
+        working[loc] = replace_range(working[loc], start, end, new)
+        return f"added {new}"
+
+    # ---- export ----
+    def export_info(self) -> dict:
+        """What the export form needs to know.
+
+        Returns
+        -------
+        dict
+            The tracks, the song ``length``, the ``sections``, the available ``formats``, the output ``folder``, ``cps``, a suggested
+            ``name`` and whether an export is ``busy``.
+        """
+        s = self.sched
+        return {"tracks": sorted(s.patterns, key=lambda n: (len(n), n)), "length": None if not s.length else float(s.length),
+                "sections": [[n, float(a), None if b is None else float(b)] for n, a, b in s._sections()],
+                "formats": export_formats(), "folder": str(self.export_dir), "cps": s.clock.cps,
+                "name": Path(self.path).stem if self.path else "song",
+                "busy": any(j["state"] == "running" for j in self._jobs.values())}
+
+    def start_export(self, options: dict) -> str:
+        """Check an export request and start rendering in the background.
+
+        Parameters
+        ----------
+        options : dict
+            ``name``, ``tracks``, ``length`` (``{"kind": "song" | "section" | "cycles", ...}``), ``mix``, ``mix_format``,
+            ``stems``, ``stems_format``, ``midi``, ``roll`` (``"png"`` or ``"txt"``), ``waveform``, ``spectrogram``, ``loop``,
+            ``check_loop``, ``loop_tags``, ``float``, ``quality`` and ``samplerate``; see :func:`pytidal.export.export_song`.
+
+        Returns
+        -------
+        str
+            The id of the job; poll :meth:`export_status` with it.
+
+        Raises
+        ------
+        ValueError
+            If the request is not valid (bad name, unknown track or format, nothing chosen, unknown length).
+        RuntimeError
+            If an export is already running.
+        """
+        from .export import section_span
+
+        s = self.sched
+        name = str(options.get("name") or "song").strip()
+        if not EXPORT_NAME.fullmatch(name):
+            raise ValueError("the name may use letters, digits, spaces, - and _ (up to 60 characters)")
+        with s._lock:
+            available = dict(s.patterns)
+        wanted = options.get("tracks")
+        wanted = list(available) if wanted is None else [str(t) for t in wanted]
+        unknown = [t for t in wanted if t not in available]
+        if unknown:
+            raise ValueError(f"no such track: {', '.join(unknown)}")
+        if not wanted:
+            raise ValueError("choose at least one track")
+        patterns = {t: available[t] for t in sorted(wanted, key=lambda n: (len(n), n))}
+        length = options.get("length") or {"kind": "song"}
+        kind = length.get("kind", "song")
+        begin, cycles, label = Fraction(0), None, None
+        if kind == "song":
+            if not s.length:
+                raise ValueError("the length of the song is unknown (build it with arrange(...)); give a number of cycles")
+            cycles = s.length
+        elif kind == "section":
+            label = str(length.get("section", ""))
+            begin, cycles = section_span(s._sections(), label, None, list(s.marks))
+        elif kind == "cycles":
+            cycles = Fraction(float(length.get("cycles", 0))).limit_denominator(1000)
+            if not 0 < cycles <= 1024:
+                raise ValueError("the number of cycles must be more than 0 and at most 1024")
+        else:
+            raise ValueError(f"unknown length {kind!r}")
+        fmt = str(options.get("mix_format", "wav"))
+        stems_fmt = str(options.get("stems_format", "wav"))
+        for f in (fmt, stems_fmt):
+            if f not in AUDIO_FORMATS:
+                raise ValueError(f"unknown format {f!r}; use wav, ogg, flac or mp3")
+        roll = options.get("roll") or None
+        if roll not in (None, "png", "txt"):
+            raise ValueError("the piano roll is png or txt")
+        base = self.export_dir / name
+        kw = dict(cycles=cycles, begin=begin, section_label=label or None, loop=bool(options.get("loop")),
+                  check_loop=bool(options.get("check_loop")), loop_tags=options.get("loop_tags", True) is not False,
+                  float32=bool(options.get("float")), quality=float(options.get("quality", 6)),
+                  samplerate=int(options.get("samplerate", 44100)), stems_format=stems_fmt)
+        if options.get("mix"):
+            kw["mix"] = str(base / f"{name}.{fmt}")
+        if options.get("stems"):
+            kw["stems"] = str(base / "stems")
+        if options.get("midi"):
+            kw["midi"] = str(base / f"{name}.mid")
+        if roll:
+            kw["roll"] = str(base / f"{name}_roll.{roll}")
+        if options.get("waveform"):
+            kw["waveform"] = str(base / f"{name}_waveform.png")
+        if options.get("spectrogram"):
+            kw["spectrogram"] = str(base / f"{name}_spectrogram.png")
+        if not any(kw.get(k) for k in ("mix", "stems", "midi", "roll", "waveform", "spectrogram")):
+            raise ValueError("nothing to export: choose at least one output")
+        if kw["check_loop"] and not kw["loop"]:
+            raise ValueError("checking the loop seam needs loop to be on")
+        with self._job_lock:
+            if any(j["state"] == "running" for j in self._jobs.values()):
+                raise RuntimeError("an export is already running: wait for it to finish")
+            job_id = str(next(self._job_counter))
+            job = {"id": job_id, "state": "running", "progress": 0.0, "text": "starting", "log": [], "files": [],
+                   "folder": str(base), "error": None, "started": time.time(), "name": name}
+            self._jobs[job_id] = job
+        threading.Thread(target=self._run_export, args=(job, patterns, s.clock.cps, kw, base), daemon=True,
+                         name=f"pytidal-export-{job_id}").start()
+        return job_id
+
+    def _run_export(self, job: dict, patterns: dict, cps: float, kw: dict, base: Path) -> None:
+        from .export import ExportError, export_song
+
+        def progress(fraction, text):
+            job["progress"], job["text"] = round(fraction, 3), text
+
+        try:
+            base.mkdir(parents=True, exist_ok=True)
+            files = export_song(patterns, cps, log=lambda line: job["log"].append(line), progress=progress, **kw)
+            job["files"] = [{"path": os.path.relpath(f, base).replace(os.sep, "/"), "size": os.path.getsize(f)} for f in files]
+            job["state"], job["progress"], job["text"] = "done", 1.0, "finished"
+        except ExportError as err:
+            job["state"], job["error"] = "error", str(err)
+        except Exception as err:                        # noqa: BLE001 (the page should hear about it, not the thread die)
+            job["state"], job["error"] = "error", f"{type(err).__name__}: {err}"
+        job["finished"] = time.time()
+
+    def export_status(self, job_id: str) -> dict:
+        """How an export is going.
+
+        Parameters
+        ----------
+        job_id : str
+            The id from :meth:`start_export`.
+
+        Returns
+        -------
+        dict
+            ``id``, ``state`` (``running``, ``done`` or ``error``), ``progress`` (0 to 1), ``text``, ``log``, ``files`` (path and size),
+            ``folder``, ``error``, ``name`` and the start and finish times.
+
+        Raises
+        ------
+        KeyError
+            If there is no such job.
+        """
+        job = self._jobs.get(str(job_id))
+        if job is None:
+            raise KeyError(f"no such export: {job_id}")
+        return dict(job, log=list(job["log"]), files=list(job["files"]))
+
+    def export_file(self, job_id: str, relative: str) -> Path:
+        """The path of a file an export wrote.
+
+        Parameters
+        ----------
+        job_id : str
+            The id of the job.
+        relative : str
+            The file's path relative to the export folder, as listed by :meth:`export_status`.
+
+        Returns
+        -------
+        pathlib.Path
+            The file on disk. Only files the job listed can be fetched.
+
+        Raises
+        ------
+        FileNotFoundError
+            If the job or the file is unknown.
+        """
+        job = self._jobs.get(str(job_id))
+        if job is None or relative not in {f["path"] for f in job["files"]}:
+            raise FileNotFoundError(relative)
+        return Path(job["folder"]) / relative
+
+    def transport(self, action: str, cycle=None) -> dict:
+        """Control the player.
+
+        Parameters
+        ----------
+        action : {'play', 'pause', 'toggle', 'stop', 'seek', 'hush', 'quiet'}
+            ``play`` and ``pause`` as they say, ``toggle`` switches between them, ``stop`` goes back to the start and holds,
+            ``seek`` jumps to ``cycle``, ``hush`` removes every track, and ``quiet`` is the Hush button: it silences everything at
+            once and a second call brings the sound back (nothing is removed).
+        cycle : float, optional
+            The cycle for ``seek``.
+
+        Returns
+        -------
+        dict
+            The new :meth:`state`.
+
+        Raises
+        ------
+        ValueError
+            If the action is unknown.
+        """
+        s = self.sched
+        if action == "play":
+            if s.paused:
+                s.resume()
+            s.start()
+        elif action == "pause":
+            s.pause()
+        elif action == "toggle":
+            s.resume() if s.paused else s.pause()
+            s.start()
+        elif action == "stop":
+            s.rewind()
+        elif action == "seek":
+            s.seek(Fraction(float(cycle)).limit_denominator(1000))
+        elif action == "quiet":                            # the page's Hush button: silence now, bring it all back with a second press
+            self.quiet = not self.quiet
+            mixer = getattr(s.sink, "mixer", None)
+            if self.quiet:
+                stop = getattr(s.sink, "stop_all", None)
+                if mixer is not None:
+                    mixer.set_volume(0.0)
+                if stop:
+                    stop()                                 # tails and echoes too; the song itself keeps running, unheard
+            elif mixer is not None:
+                mixer.set_volume(self.volume)
+        elif action == "hush":
+            s.hush()
+            stop = getattr(s.sink, "stop_all", None)          # a hush from the page is quiet at once, tails and all
+            if stop:
+                stop()
+        else:
+            raise ValueError(f"unknown transport action {action!r}")
+        return self.state()
+
+    def examples(self) -> list:
+        """The example songs that come with pytidal.
+
+        Returns
+        -------
+        list of str
+            The file names in the ``examples`` folder.
+        """
+        folder = ROOT / "examples"
+        return sorted(p.name for p in folder.glob("*.py")) if folder.is_dir() else []
+
+    def example(self, name: str) -> str:
+        """The text of an example song.
+
+        Parameters
+        ----------
+        name : str
+            The file name, as listed by :meth:`examples`.
+
+        Returns
+        -------
+        str
+            The song.
+
+        Raises
+        ------
+        ValueError
+            If the name is not an example's file name.
+        FileNotFoundError
+            If there is no such example.
+        """
+        if not re.fullmatch(r"[A-Za-z0-9_\-]+\.py", name):
+            raise ValueError("not an example name")
+        path = ROOT / "examples" / name
+        if not path.is_file():
+            raise FileNotFoundError(name)
+        return path.read_text(encoding="utf-8")
+
+    # ---- song files ----
+    def song_dir(self) -> Path:
+        """The folder of the song file (or the working folder when there is none).
+
+        Returns
+        -------
+        pathlib.Path
+            The folder that songs are listed from, opened from and saved to.
+        """
+        return Path(self.path).resolve().parent if self.path else Path.cwd().resolve()
+
+    def list_songs(self) -> dict:
+        """The song files the page can open.
+
+        Returns
+        -------
+        dict
+            ``{"folder": path, "files": [...], "current": name or None}``: the ``.py`` files of the song's folder and the
+            folders directly below it (names starting with ``_`` and folders such as ``tests`` are left out).
+        """
+        base, files = self.song_dir(), []
+        skip = {"__pycache__", "tests", "venv", "env", "node_modules", "exports"}
+        for pattern in ("*.py", "*/*.py"):
+            for p in sorted(base.glob(pattern)):
+                if p.parent != base and (p.parent.name in skip or p.parent.name.startswith(".")):
+                    continue
+                if p.name.startswith("_"):
+                    continue
+                files.append(p.relative_to(base).as_posix())
+        current = None
+        if self.path:
+            try:
+                current = Path(self.path).resolve().relative_to(base).as_posix()
+            except ValueError:
+                current = None
+        return {"folder": str(base), "files": files[:300], "current": current}
+
+    def open_song(self, name: str) -> dict:
+        """Load a song file from the song's folder.
+
+        The old song is silenced and removed, the new one is run, and it waits, paused, at the start.
+
+        Parameters
+        ----------
+        name : str
+            The file, relative to the song's folder (``"ballad.py"``, ``"examples/song.py"``).
+
+        Returns
+        -------
+        dict
+            ``ok``, ``path`` (the file name), ``text``, ``run_id``, ``ran_text``, ``output`` and ``error``.
+
+        Raises
+        ------
+        ValueError
+            If it is not a ``.py`` file inside the song's folder.
+        """
+        base = self.song_dir()
+        path = (base / str(name)).resolve()
+        if path.suffix != ".py" or not path.is_file() or base not in path.parents:
+            raise ValueError("only .py files in the song's folder (or below it) can be opened")
+        text = path.read_text(encoding="utf-8")
+        with self.exec_lock:
+            self.sched.hush()
+            stop = getattr(self.sched.sink, "stop_all", None)
+            if stop:
+                stop()
+        self.path = str(path)
+        result = self.run_file()
+        self.sched.rewind()
+        self.sched.pause()
+        return {"ok": result.get("ok", False), "path": path.name, "text": text, "run_id": self.startup[0],
+                "ran_text": self.startup[1], "output": result.get("output", ""), "error": result.get("error")}
+
+    def save(self, text: str, name: str = "") -> str:
+        """Write the editor's text to a file.
+
+        Parameters
+        ----------
+        text : str
+            The text.
+        name : str, optional
+            With a name (or when there is no file yet) a new file ``name.py`` is made next to the songs and becomes the current
+            file; it never overwrites an existing file. Without one the current file is saved.
+
+        Returns
+        -------
+        str
+            The name of the file written.
+
+        Raises
+        ------
+        ValueError
+            If a name is needed and is not valid, or the file already exists.
+        """
+        if name or not self.path:                            # a name means "save as": a new file, never over an old one
+            name = str(name or "").strip()
+            if not re.fullmatch(r"[\w\- ]{1,60}(\.py)?", name):
+                raise ValueError("give the file a name: letters, digits, spaces, - and _")
+            target = self.song_dir() / (name if name.endswith(".py") else name + ".py")
+            if target.exists():
+                raise ValueError(f"{target.name} already exists: open it from the Open list, or pick another name")
+            target.write_text(text, encoding="utf-8")
+            self.path = str(target)
+            return target.name
+        Path(self.path).write_text(text, encoding="utf-8")
+        return os.path.basename(self.path)
+
+
+class _Handler(http.server.BaseHTTPRequestHandler):
+    owner: Gui
+    server_version = "pytidal"
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *args):                       # keep the terminal for the music
+        pass
+
+    # ---- plumbing ----
+    def _allowed_host(self) -> bool:
+        host = (self.headers.get("Host") or "").lower()
+        port = self.owner.port
+        return host in (f"127.0.0.1:{port}", f"localhost:{port}", f"[::1]:{port}")
+
+    def _token_ok(self, query: dict) -> bool:
+        given = self.headers.get("X-Pytidal-Token") or (query.get("t") or [""])[0]
+        return secrets.compare_digest(given, self.owner.token)
+
+    def _send(self, status: int, body: bytes, content_type: str, extra=None) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _json(self, data, status: int = 200) -> None:
+        self._send(status, json.dumps(data).encode("utf-8"), "application/json; charset=utf-8")
+
+    def _fail(self, status: int, message: str) -> None:
+        self._json({"ok": False, "error": {"message": message}}, status)
+
+    def _guard(self, query: dict, need_token: bool = True) -> bool:
+        if not self._allowed_host():
+            self._fail(403, "bad host")
+            return False
+        if need_token and not self._token_ok(query):
+            self._fail(401, "missing or wrong token: open the link pytidal printed")
+            return False
+        return True
+
+    # ---- GET ----
+    def do_GET(self):
+        url = urllib.parse.urlparse(self.path)
+        query = urllib.parse.parse_qs(url.query)
+        route = url.path
+        try:
+            if route in ("/", "/index.html"):
+                if not self._guard(query):
+                    return
+                page = (STATIC / "index.html").read_text(encoding="utf-8").replace("__TOKEN__", self.owner.token)
+                return self._send(200, page.encode("utf-8"), "text/html; charset=utf-8")
+            if route in ("/app.js", "/style.css"):
+                if not self._guard(query, need_token=False):
+                    return
+                kind = "application/javascript; charset=utf-8" if route.endswith(".js") else "text/css; charset=utf-8"
+                return self._send(200, (STATIC / route[1:]).read_bytes(), kind)
+            if not route.startswith("/api/"):
+                return self._fail(404, "not found")
+            if not self._guard(query):
+                return
+            g = self.owner
+            if route == "/api/state":
+                return self._json(g.state())
+            if route == "/api/symbols":
+                return self._json(g.symbols())
+            if route == "/api/roll":
+                begin = float((query.get("from") or ["0"])[0])
+                end = float((query.get("to") or ["16"])[0])
+                end = min(end, begin + 256)
+                return self._json(g.roll(begin, end))
+            if route == "/api/file":
+                text = Path(g.path).read_text(encoding="utf-8") if g.path and os.path.isfile(g.path) else ""
+                run_id, ran = g.startup
+                return self._json({"path": os.path.basename(g.path) if g.path else None, "text": text,
+                                   "run_id": run_id, "ran_text": ran})
+            if route == "/api/songs":
+                return self._json(g.list_songs())
+            if route == "/api/export_info":
+                return self._json(g.export_info())
+            if route == "/api/export":
+                return self._json(g.export_status((query.get("id") or [""])[0]))
+            if route == "/api/download":
+                path = g.export_file((query.get("job") or [""])[0], (query.get("file") or [""])[0])
+                data = path.read_bytes()
+                return self._send(200, data, "application/octet-stream",
+                                  {"Content-Disposition": f'attachment; filename="{path.name}"'})
+            if route == "/api/examples":
+                return self._json(g.examples())
+            if route == "/api/example":
+                return self._json({"text": g.example((query.get("name") or [""])[0])})
+            if route == "/api/guide":
+                return self._json({"text": guide_text()})
+            if route == "/api/events":
+                return self._events()
+            return self._fail(404, "not found")
+        except (BrokenPipeError, ConnectionResetError):
+            return
+        except FileNotFoundError as err:
+            return self._fail(404, f"not found: {err}")
+        except (ValueError, KeyError) as err:
+            return self._fail(400, f"{type(err).__name__}: {err}")
+        except Exception as err:                        # noqa: BLE001
+            return self._fail(500, f"{type(err).__name__}: {err}")
+
+    def _events(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        g = self.owner
+        try:
+            while True:
+                payload = g.state()
+                payload["audio"] = g.audio_view()
+                payload["active"] = g.active_locations()
+                payload["levels"] = g.levels()
+                self.wfile.write(b"event: tick\ndata: " + json.dumps(payload).encode("utf-8") + b"\n\n")
+                self.wfile.flush()
+                time.sleep(0.066)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+            return
+
+    # ---- POST ----
+    def do_POST(self):
+        url = urllib.parse.urlparse(self.path)
+        query = urllib.parse.parse_qs(url.query)
+        try:
+            if not self._guard(query):
+                return
+            length = int(self.headers.get("Content-Length") or 0)
+            if length > MAX_BODY:
+                remaining = min(length, 20_000_000)         # read what was sent, so the client can hear our answer
+                while remaining > 0:
+                    chunk = self.rfile.read(min(remaining, 65536))
+                    if not chunk:
+                        break
+                    remaining -= len(chunk)
+                self.close_connection = True
+                return self._fail(413, "too large")
+            body = json.loads(self.rfile.read(length) or b"{}")
+            g = self.owner
+            route = url.path
+            if route == "/api/lint":
+                return self._json({"diagnostics": g.lint(str(body.get("code", "")))})
+            if route == "/api/run":
+                return self._json(g.run(str(body.get("code", "")), str(body.get("mode", "all")),
+                                        int(body.get("first_line", 1))))
+            if route == "/api/transport":
+                return self._json(g.transport(str(body.get("action", "")), body.get("cycle")))
+            if route == "/api/mute":
+                (g.sched.mute if body.get("on", True) else g.sched.unmute)(str(body["track"]))
+                return self._json(g.state())
+            if route == "/api/solo":
+                if body.get("on", True):
+                    g.sched.solo(str(body["track"]))
+                else:
+                    g.sched.unsolo()
+                return self._json(g.state())
+            if route == "/api/export":
+                try:
+                    return self._json({"job": g.start_export(body)})
+                except RuntimeError as err:
+                    return self._fail(409, str(err))
+            if route == "/api/roll_edit":
+                return self._json(g.plan_edit(body))
+            if route == "/api/volume":
+                return self._json(g.set_volume(body.get("track"), body["value"]))
+            if route == "/api/cps":
+                cps = float(body["cps"])
+                if not 0.01 <= cps <= 10:
+                    return self._fail(400, "the tempo must be between 0.01 and 10 cycles per second")
+                g.sched.set_cps(cps)
+                return self._json(g.state())
+            if route == "/api/goto":
+                target, _label = g.sched._resolve(body["where"])
+                g.sched.seek(target)
+                return self._json(g.state())
+            if route == "/api/save":
+                return self._json({"ok": True, "saved": g.save(str(body.get("text", "")), body.get("name", ""))})
+            if route == "/api/open":
+                return self._json(g.open_song(str(body.get("name", ""))))
+            return self._fail(404, "not found")
+        except (BrokenPipeError, ConnectionResetError):
+            return
+        except (KeyError, ValueError, TypeError) as err:
+            if type(err).__name__ == "EditError":                # a reason for the user, not a crash: no class name
+                return self._fail(400, str(err))
+            return self._fail(400, f"{type(err).__name__}: {err}")
+        except Exception as err:                        # noqa: BLE001
+            return self._fail(500, f"{type(err).__name__}: {err}")

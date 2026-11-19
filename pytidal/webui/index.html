@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pytidal</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div id="app">
+  <header id="bar">
+    <div class="brand">pytidal</div>
+    <div class="transport">
+      <button id="btn-stop" title="Stop: go back to the start (Ctrl+.)">&#9209;</button>
+      <button id="btn-play" title="Play / pause (Ctrl+Space in the roll, or this button)">&#9654;</button>
+      <button id="btn-prev" title="Previous section">&#9198;</button>
+      <button id="btn-next" title="Next section">&#9197;</button>
+    </div>
+    <div id="clock" title="Song position">0:00 / --</div>
+    <div id="where"></div>
+    <label class="tempo" title="Tempo in cycles per second (bpm = cps x 240)">cps
+      <input id="cps" type="number" min="0.05" max="5" step="0.01" value="0.50"> <span id="bpm">120 bpm</span>
+    </label>
+    <label class="volume" title="Master volume (the song as written is 100%)">vol
+      <input id="master-volume" type="range" min="0" max="150" value="100"> <span id="master-volume-label">100%</span>
+    </label>
+    <div class="spacer"></div>
+    <button id="btn-run-block" title="Run the block under the cursor (Ctrl+Enter)">Run block</button>
+    <button id="btn-run-all" title="Run the whole file (Ctrl+Shift+Enter)">Run all</button>
+    <button id="btn-hush" title="Silence everything at once; press again to bring it back (Ctrl+.)">Hush</button>
+    <button id="btn-open" title="Open a song file">Open</button>
+    <input id="open-file" type="file" accept=".py,text/x-python,text/plain" hidden>
+    <button id="btn-save" title="Save the file (Ctrl+S)">Save</button>
+    <label class="live" title="Run the whole file every time you save"><input id="run-on-save" type="checkbox"> run on save</label>
+    <span id="filename"></span>
+    <span id="conn" title="Connection to pytidal">&#9679;</span>
+  </header>
+
+  <div id="timeline" title="Click to jump"><canvas id="tl"></canvas></div>
+
+  <main id="main">
+    <section id="editor-pane">
+      <div id="editor">
+        <div id="gutter"></div>
+        <div id="codewrap">
+          <pre id="hl" aria-hidden="true"></pre>
+          <textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off"></textarea>
+          <div id="ac" hidden></div>
+        </div>
+      </div>
+      <div id="editor-status"></div>
+    </section>
+
+    <section id="side">
+      <div id="roll-wrap">
+        <canvas id="roll"></canvas>
+        <div id="roll-tools">
+          <button id="roll-follow" class="on" title="Keep the playhead in view">follow</button>
+          <button id="roll-zoom-out" title="Show more cycles">&minus;</button>
+          <button id="roll-zoom-in" title="Show fewer cycles">+</button>
+          <span id="roll-info"></span>
+        </div>
+      </div>
+      <div id="mixer">
+        <div id="tracks"></div>
+        <div id="meters">
+          <canvas id="meter"></canvas>
+          <canvas id="scope"></canvas>
+          <canvas id="spectrum"></canvas>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <section id="bottom">
+    <nav id="tabs">
+      <button data-tab="help" class="on">Help</button>
+      <button data-tab="problems">Problems <span id="problem-count"></span></button>
+      <button data-tab="console">Console</button>
+      <button data-tab="guide">Guide</button>
+      <button data-tab="examples">Examples</button>
+      <button data-tab="export">Export</button>
+      <button data-tab="keys">Keys</button>
+    </nav>
+    <div id="panels">
+      <div class="panel" id="panel-help">
+        <input id="help-search" placeholder="Search commands and controls (try: fade, reverb, arp...)">
+        <div id="help-body"></div>
+      </div>
+      <div class="panel" id="panel-problems" hidden></div>
+      <div class="panel" id="panel-console" hidden></div>
+      <div class="panel" id="panel-guide" hidden>
+        <input id="guide-search" placeholder="Search the guide">
+        <div id="guide-body"></div>
+      </div>
+      <div class="panel" id="panel-examples" hidden></div>
+      <div class="panel" id="panel-export" hidden></div>
+      <div class="panel" id="panel-keys" hidden></div>
+    </div>
+  </section>
+</div>
+<script>window.PYTIDAL_TOKEN = "__TOKEN__";</script>
+<script src="/app.js"></script>
+</body>
+</html>
