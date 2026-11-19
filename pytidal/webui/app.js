@@ -760,6 +760,7 @@ $("panel-keys").innerHTML = `<table class="keys-table">
 <tr><td><kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd></td><td>indent / unindent</td></tr>
 <tr><td><kbd>Ctrl</kbd>+<kbd>S</kbd></td><td>save the file (and run it, if "run on save" is ticked)</td></tr>
 <tr><td>roll: drag a note</td><td>up or down: its pitch; sideways: move it to another step; <kbd>Delete</kbd>: make it a rest; double-click an empty step: add a note</td></tr>
+<tr><td>roll: <kbd>Shift</kbd>+click notes</td><td>select several; drag one up or down to move them all, <kbd>Delete</kbd> removes them, <kbd>Esc</kbd> unselects</td></tr>
 <tr><td>roll: drag a note's top edge</td><td>its volume: the number of its <code>gain(...)</code> in the code is rewritten (the cursor shows two arrows on the edge)</td></tr>
 <tr><td>drag the pin on the timeline</td><td>scrub through the song (it jumps when you let go; a paused song stays paused). Clicking anywhere on the bar moves the pin there</td></tr>
 <tr><td>click the piano roll</td><td>jump there; drag the background to look around; <kbd>Ctrl</kbd>+wheel zooms; the <b>follow</b> button keeps the playhead in view</td></tr>
@@ -1120,7 +1121,7 @@ function drawRoll() {
     const full = Math.max(2, rowH - 2), hh = Math.max(2, full * (0.4 + 0.6 * Math.min(gv, 1)));   // a louder note is a taller bar
     ctx.fillRect(x0, y + 1 + (full - hh) / 2, bw, hh);
     R._rects.push({ x0, x1: x0 + Math.max(bw, 6), y0: y, y1: y + rowH, note: n });
-    if (R.sel && R.sel.t === n.t && R.sel.a === n.a && R.sel.k === n.k) {                 // the selected note: an outline
+    if ((R.sel && R.sel.t === n.t && R.sel.a === n.a && R.sel.k === n.k) || inSet(n)) {   // the selected notes: an outline
       ctx.globalAlpha = 1; ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 1.5; ctx.strokeRect(x0 - 1, y, Math.max(bw, 6) + 2, rowH);
     }
     if (!n.d && bw > 22 && rowH > 9) { ctx.globalAlpha = 0.9; ctx.fillStyle = "#000"; ctx.font = "9px system-ui"; ctx.fillText(n.l, x0 + 2, y + rowH - 4); }
@@ -1152,6 +1153,19 @@ function drawRoll() {
    note there. The server works out the new text of the string(s) involved (pytidal/rolledit.py); the page puts it into the
    editor (so Ctrl+Z undoes it) and runs the block again. Where that is not possible, it says why. */
 let drag = null;
+R.set = [];                                                       // the notes selected together (Shift+click), when there are several
+const sameNote = (a, b) => a.t === b.t && a.a === b.a && a.k === b.k;
+function inSet(n) { return R.set.length > 1 && R.set.some((m) => sameNote(m, n)); }
+function toggleInSet(n) {                                         // Shift+click: add a note to the selection, or take it out
+  if (!R.set.length && R.sel) R.set = [R.sel.note];
+  const i = R.set.findIndex((m) => sameNote(m, n));
+  if (i >= 0) R.set.splice(i, 1); else R.set.push(n);
+  R.sel = R.set.length ? { t: n.t, a: n.a, k: n.k, note: R.set[R.set.length - 1] } : null;
+  S.selRanges = R.set.flatMap(codeRangesOf);
+  rollMessage(R.set.length > 1 ? `${R.set.length} notes selected: drag one up or down to move them all, Delete removes them. Esc unselects.`
+                               : R.set.length ? "1 note selected" : "nothing selected", false);
+  scheduleHighlight();
+}
 function rollPoint(e) { const r = rc.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
 function hitRect(e) {
   const p = rollPoint(e);
@@ -1169,6 +1183,10 @@ rc.addEventListener("mousemove", (e) => {
   rc.style.cursor = q && hasGain(q.note) && onTopEdge(e, q) ? "ns-resize" : "";
 });
 rc.addEventListener("mousedown", (e) => {
+  if (e.button === 0 && e.shiftKey && !e.ctrlKey) {                // Shift+click on a note: select several
+    const h = hitNote(e);
+    if (h) { toggleInSet(h); return; }
+  }
   const q = e.button === 0 && !e.ctrlKey && !e.shiftKey ? hitRect(e) : null, hit = q ? q.note : null;
   if (hit && hasGain(hit) && onTopEdge(e, q)) {                    // drag the top edge: the note's volume
     selectNote(hit);
@@ -1178,7 +1196,7 @@ rc.addEventListener("mousedown", (e) => {
     return;
   }
   if (hit) {
-    selectNote(hit);
+    if (!inSet(hit)) selectNote(hit);                              // a note of the selection keeps the selection: it is dragged with the others
     R._frozenLeft = R.left;
     drag = { kind: "note", note: hit, x: e.clientX, y: e.clientY, moved: false };
     R._drag = { note: hit, steps: 0, dsemi: 0, moved: false };
@@ -1217,10 +1235,15 @@ window.addEventListener("mouseup", (e) => {
   if (d.kind === "note") {
     const change = R._drag; R._drag = null; R._frozenLeft = null;
     if (!d.moved || (!change.steps && !change.dsemi)) return;
+    const several = R.set.length > 1 && inSet(d.note);
+    if (several && change.steps) {
+      rollMessage("several notes can only be moved up or down together; move one note at a time to change its step", true);
+      if (!change.dsemi) return;
+    }
     const actions = [];
     if (change.dsemi) actions.push({ action: "pitch", delta: change.dsemi });
-    if (change.steps) actions.push({ action: "move", steps: change.steps });
-    applyRollEdit(d.note, actions);
+    if (change.steps && !several) actions.push({ action: "move", steps: change.steps });
+    applyRollEdit(several ? R.set.slice() : d.note, actions);
     return;
   }
   if (d.moved || e.target !== rc) return;
@@ -1247,8 +1270,10 @@ rc.addEventListener("dblclick", (e) => {                         // an empty ste
 });
 document.addEventListener("keydown", (e) => {
   if (e.target === ta || e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || !R.sel) return;
-  if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); applyRollEdit(R.sel.note, [{ action: "delete" }]); }
-  if (e.key === "Escape") { R.sel = null; S.selRanges = []; scheduleHighlight(); }
+  if (e.key === "Delete" || e.key === "Backspace") {
+    e.preventDefault(); applyRollEdit(R.set.length > 1 ? R.set.slice() : R.sel.note, [{ action: "delete" }]);
+  }
+  if (e.key === "Escape") { R.sel = null; R.set = []; S.selRanges = []; scheduleHighlight(); }
 });
 
 /* a note on the roll shows its code: purple characters in the editor, and the editor scrolls to them */
@@ -1264,6 +1289,7 @@ function codeRangesOf(note) {
   return out;
 }
 function selectNote(note) {
+  R.set = [];
   R.sel = { t: note.t, a: note.a, k: note.k, note };
   S.selRanges = codeRangesOf(note);
   if (S.selRanges.length) {
@@ -1290,9 +1316,12 @@ function blockContaining(offset) {
   return { first: a + 1, code: lines.slice(a, b + 1).join("\n") };
 }
 async function applyRollEdit(note, actions, trackName) {
-  const track = trackName || (note && R.data ? R.data.tracks[note.t] : null);
+  const several = Array.isArray(note);                            // a list of notes: the same edit for all of them
+  const one = (n) => ({ k: n.k, a: n.a, b: n.b, t: n.t, x: n.x || [] });
+  const first = several ? note[0] : note;
+  const track = trackName || (first && R.data ? R.data.tracks[first.t] : null);
   try {
-    const plan = await api("/api/roll_edit", { track, note: note ? { k: note.k, a: note.a, b: note.b, t: note.t, x: note.x || [] } : {}, actions });
+    const plan = await api("/api/roll_edit", { track, ...(several ? { notes: note.map(one) } : { note: first ? one(first) : {} }), actions });
     if (!plan.edits.length) { rollMessage(plan.message, false); return; }
     const cur = ta.value, items = [];
     for (const ed of plan.edits) {
@@ -1307,12 +1336,13 @@ async function applyRollEdit(note, actions, trackName) {
     suppressAc = true;                                          // an edit from the roll is no typing: no completion popup
     try { for (const it of items) replaceMinimal(it.a, it.b, it.ed.old, it.ed.new); } finally { suppressAc = false; }
     closeAc();
-    R.sel = null; S.selRanges = [];
+    R.sel = null; R.set = []; S.selRanges = [];
     rollMessage(plan.message + " ✓", false); log("piano roll: " + plan.message, "ok");
-    const block = blockContaining(items[items.length - 1].a);
+    const blocks = new Map();                                   // every block that was touched, once
+    for (const it of items) { const b = blockContaining(it.a); blocks.set(b.first, b); }
     // a block that only defines a variable (chords = note(...)) changes nothing that is playing until the code that
-    // uses it runs again, so then the whole file is run; a block with its own track (d1(...)) is enough
-    if (/(^|[^\w.])d\d+\s*\(/m.test(block.code)) await run(block.code, "block", block.first);
+    // uses it runs again, so then the whole file is run; blocks with their own track (d1(...)) are enough
+    if ([...blocks.values()].every((b) => /(^|[^\w.])d\d+\s*\(/m.test(b.code))) { for (const b of blocks.values()) await run(b.code, "block", b.first); }
     else await run(ta.value, "all", 1);
     await refreshRoll();                                       // the notes now point at the new run, not the old text
   } catch (e) {

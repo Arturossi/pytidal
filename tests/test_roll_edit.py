@@ -223,6 +223,57 @@ class VolumeTests(Roll):
         self.assertEqual(new, 'd1(s("bd hh sn ~").gain(0.9))\n')
 
 
+class SeveralNotesTests(Roll):
+    def edit_many(self, code, notes, *actions, track="d1"):
+        plan = self.gui.plan_edit({"track": track, "notes": notes, "actions": list(actions)})
+        self.assertTrue(plan["ok"])
+        return apply_edits(code, plan["edits"]), plan
+
+    def test_several_notes_are_transposed_together_even_when_the_names_change_length(self):
+        code = self.run_code('d1(note("c3 e3 ~ g3").s("sine"))\n')
+        first, second, third = self.notes()
+        new, plan = self.edit_many(code, [third, first, second], {"action": "pitch", "delta": 1})   # any order
+        self.assertEqual(new, 'd1(note("c#3 f3 ~ g#3").s("sine"))\n')
+        self.assertEqual(plan["message"], "3 notes changed")
+
+    def test_several_notes_are_deleted_together(self):
+        code = self.run_code('d1(note("c3 e3 ~ g3").s("sine"))\n')
+        first, second, third = self.notes()
+        self.assertEqual(self.edit_many(code, [second, third], {"action": "delete"})[0], 'd1(note("c3 ~ ~ ~").s("sine"))\n')
+
+    def test_the_same_characters_are_only_changed_once(self):
+        code = self.run_code('d1(note("c3 e3 ~ g3").s("sine"))\n')
+        every_c3 = [n for n in self.notes(begin=0, end=3) if n["l"] == "c3"]
+        self.assertEqual(len(every_c3), 3)                                                # one atom, three cycles
+        self.assertEqual(self.edit_many(code, every_c3, {"action": "delete"})[0], 'd1(note("~ e3 ~ g3").s("sine"))\n')
+        self.assertIn('note("d3 e3', self.edit_many(code, every_c3, {"action": "pitch", "delta": 2})[0])
+
+    def test_notes_of_two_tracks_are_edited_in_one_go(self):
+        code = self.run_code('d1(note("c3 e3").s("sine"))\nd2(note("g3 b3").s("sine"))\n')
+        a, b = self.notes(0)[0], self.notes(1)[1]
+        new, _ = self.edit_many(code, [a, b], {"action": "pitch", "delta": -1})
+        self.assertEqual(new, 'd1(note("b2 e3").s("sine"))\nd2(note("g3 a#3").s("sine"))\n')
+
+    def test_the_volume_of_several_notes_is_set_together(self):
+        code = self.run_code('d1(s("bd sn").gain("1 .5"))\n')
+        new, _ = self.edit_many(code, self.notes(), {"action": "gain", "value": 0.25})
+        self.assertEqual(new, 'd1(s("bd sn").gain("0.25 0.25"))\n')
+
+    def test_moving_and_adding_work_on_one_note_at_a_time(self):
+        self.run_code('d1(note("c3 e3 ~ g3").s("sine"))\n')
+        first, second, _ = self.notes()
+        with self.assertRaises(EditError) as cm:
+            self.gui.plan_edit({"track": "d1", "notes": [first, second], "actions": [{"action": "move", "steps": 1}]})
+        self.assertIn("one note at a time", str(cm.exception))
+
+    def test_one_note_that_cannot_be_edited_stops_the_whole_edit(self):
+        self.run_code('d1(note("c3 e3").s("sine"))\nname = "g3"\nd2(note(name).s("sine"))\n')
+        with self.assertRaises(EditError) as cm:
+            self.gui.plan_edit({"track": "d1", "notes": [self.notes(0)[0], self.notes(1)[0]],
+                                "actions": [{"action": "delete"}]})
+        self.assertIn("not written as text", str(cm.exception))
+
+
 class PitchTests(Roll):
     def test_dragging_a_note_up_rewrites_its_name_and_the_roll_agrees(self):
         code = self.run_code('d1(note("c3 e3 g3 c4").s("sine"))\n')

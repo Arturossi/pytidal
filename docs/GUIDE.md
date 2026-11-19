@@ -1364,6 +1364,7 @@ Click a note: its characters light up in purple in the code (the pitch, and the 
 | drag the note **up or down** | the pitch changes: `note("c3 e3 ~ g3")` becomes `note("c3 f3 ~ g3")`; with `n(...).scale(...)` it moves by scale degrees |
 | drag it **left or right** | it swaps places with the step next to it (plain sequences like `"c3 e3 ~ g3"` only) |
 | drag its **top edge** up or down | its volume: the number in its `gain(...)` is rewritten (`.gain(0.8)` becomes `.gain(0.57)`, or one step of `.gain("1 .5")`). The cursor turns into two arrows on the edge, and the new value shows above the note while you drag. A note whose `gain` is not written as a plain number (a variable, a `.mul`) says so; add `.gain(1)` first |
+| `Shift`+click more notes | **select several**: they are all outlined and their code is lit. Drag any one of them up or down to move them all, or press `Delete`; `Esc` unselects. Moving steps and adding notes work on one note at a time |
 | `Delete` or `Backspace` | the note becomes a rest: `~` |
 | double-click an **empty step** | a note is written into that `~` (the row you click decides the pitch, or the drum name on drum rows) |
 | `Esc` | unselect |

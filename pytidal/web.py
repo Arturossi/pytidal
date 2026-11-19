@@ -881,7 +881,8 @@ class Gui:
         Parameters
         ----------
         body : dict
-            ``{"track": name, "note": a note of the roll (with its "x"), "actions": [...]}``. An action is
+            ``{"track": name, "note": a note of the roll (with its "x"), "actions": [...]}``; with ``"notes": [...]`` instead of
+            ``"note"`` the same pitch, gain or delete actions apply to several notes. An action is
             ``{"action": "pitch", "delta": semitones}``, ``{"action": "delete"}``, ``{"action": "move", "steps": n}``,
             ``{"action": "gain", "value": volume}`` (rewrites the number of the note's ``gain(...)``) or
             ``{"action": "insert", "time": cycle, "key": row, "label": drum name, "drum": bool}``.
@@ -904,21 +905,32 @@ class Gui:
         track = str(body.get("track", ""))
         if track not in self.sched.patterns:
             raise EditError(f"there is no track {track!r} any more")
-        note = body.get("note") or {}
-        raw = note.get("x") or []
-        untraced = bool(raw) and (raw[0].get("i") == 0 or bool(raw[0].get("n")))   # the rhythm is not text (a number is no rhythm)
-        entries = [e for e in raw if e.get("i") in self.loc_info]
+        notes = [n for n in (body.get("notes") or [body.get("note") or {}])]
         actions = body.get("actions") or []
         if not actions:
             raise EditError("no edit was asked for")
-        original = {loc: self.loc_info[loc]["text"] for loc in {e["i"] for e in entries}}
+        multi = len(notes) > 1
+        if multi and any(a.get("action") not in ("pitch", "delete", "gain") for a in actions):
+            raise EditError("several notes can be moved up or down, given a volume or deleted together; moving steps and "
+                            "adding notes work on one note at a time")
+        here: dict = {}                                  # the places of the note being edited: entries, untraced
+
+        def use(note):
+            raw = note.get("x") or []
+            here["untraced"] = bool(raw) and (raw[0].get("i") == 0 or bool(raw[0].get("n")))   # the rhythm is not text
+            here["entries"] = [e for e in raw if e.get("i") in self.loc_info]
+            return note
+
+        original = {loc: self.loc_info[loc]["text"]
+                    for n in notes for loc in {e["i"] for e in (n.get("x") or []) if e.get("i") in self.loc_info}}
         working = dict(original)
         notes_done = []
 
         def entry(*funcs):
-            return next((e for e in entries if e["f"] in funcs and not e.get("n")), None)
+            return next((e for e in here["entries"] if e["f"] in funcs and not e.get("n")), None)
 
         def structure():
+            entries, untraced = here["entries"], here["untraced"]
             if untraced:
                 raise EditError("the rhythm of this note is not written as text in the code (it comes from a variable or a "
                                 "signal), so it cannot be changed here")
@@ -938,8 +950,37 @@ class Gui:
                                 "off or the like, or the same text is used in several places); edit the sequence in the code")
             return tokens, grid
 
+        def position(note):
+            """Where in the code the first action of this note lands: notes are edited from the start of a string to
+            its end (each edit moves what comes after it), and two notes that are the same characters count once."""
+            use(note)
+            kind = actions[0].get("action")
+            try:
+                if kind == "pitch":
+                    e = entry("note") or entry("n")
+                elif kind == "gain":
+                    e = next((x for x in reversed(here["entries"]) if x["f"] == "gain"), None)
+                else:
+                    e = structure()
+            except EditError:
+                e = None
+            return (e["i"], e["a"]) if e else None
+
+        if multi:
+            seen, ordered, failing = set(), [], []
+            for n in notes:
+                key = position(n)
+                if key is None:
+                    failing.append(n)                    # it will raise the right message when it is processed
+                elif key not in seen:
+                    seen.add(key)
+                    ordered.append((key, n))
+            notes = failing[:1] or [n for _, n in sorted(ordered, key=lambda kn: kn[0])]
+        pairs = [(n, a) for n in notes for a in actions]
         try:
-            for act in actions:
+            for note, act in pairs:
+                use(note)
+                entries = here["entries"]
                 kind = act.get("action")
                 if kind == "pitch":
                     delta = int(act.get("delta", 0))
@@ -1007,7 +1048,8 @@ class Gui:
                 run_id, line, col = self.loc_table[loc]
                 edits.append({"run": run_id, "line": line, "col": col, "old": self.loc_info[loc]["text"], "new": new,
                               "func": self.loc_info[loc]["func"]})
-        return {"ok": True, "edits": edits, "message": ", ".join(notes_done) or "nothing to change"}
+        message = f"{len(notes_done)} notes changed" if multi and notes_done else ", ".join(notes_done)
+        return {"ok": True, "edits": edits, "message": message or "nothing to change"}
 
     def _plan_insert(self, track: str, act: dict, original: dict, working: dict, grid_of_events) -> str:
         """Put a note into a rest of the plain sequence this track is written with."""
