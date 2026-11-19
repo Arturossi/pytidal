@@ -815,6 +815,57 @@ class Gui:
         except OSError:
             pass                                                         # an unwritable folder must not stop the music
 
+    AUDITION_SOUND = re.compile(r"[A-Za-z0-9_:.\-]{1,40}")
+
+    def audition(self, body: dict) -> dict:
+        """Play one note now, outside the song: to hear a note of the piano roll while you select or move it.
+
+        Parameters
+        ----------
+        body : dict
+            ``{"s": sound name, "note": MIDI key (omit for drums and unpitched sounds), "gain": volume, "duration": seconds}``.
+            The sound is a name such as ``"bd"``, ``"sine"`` or ``"gm_piano"``; ``gain`` is limited to 0 to 2 and the duration
+            to 0.05 to 2 seconds (0.3 if omitted).
+
+        Returns
+        -------
+        dict
+            ``{"ok": True, "played": {...}}`` with the controls that were sent to the sink.
+
+        Raises
+        ------
+        ValueError
+            If the sound name is missing or has odd characters, or the key is not 0 to 127.
+
+        Examples
+        --------
+        >>> from pytidal import ListSink, Scheduler
+        >>> from pytidal.repl import build_namespace
+        >>> from pytidal.web import Gui
+        >>> sink = ListSink()
+        >>> sched = Scheduler(sink)
+        >>> gui = Gui(sched, build_namespace(sched), port=0)
+        >>> gui.audition({"s": "sine", "note": 60, "gain": 0.8})["played"]
+        {'s': 'sine', 'gain': 0.8, 'note': 60}
+        >>> (sink.events[0].channel, sink.events[0].value["note"])
+        ('audition', 60)
+        """
+        sound = str(body.get("s") or "")
+        if not self.AUDITION_SOUND.fullmatch(sound):
+            raise ValueError("give the name of a sound to play")
+        params = {"s": sound, "gain": min(max(float(body.get("gain", 1.0)), 0.0), 2.0)}
+        if body.get("note") is not None:
+            key = int(body["note"])
+            if not 0 <= key <= 127:
+                raise ValueError("a note is a MIDI key from 0 to 127")
+            params["note"] = key
+        duration = min(max(float(body.get("duration", 0.3)), 0.05), 2.0)
+        from .scheduler import SchedEvent
+
+        s = self.sched
+        s.sink.handle(SchedEvent(time.perf_counter() + 0.02, 0.0, duration, s.clock.cps, params, "audition"))
+        return {"ok": True, "played": params}
+
     def levels(self) -> dict:
         """How loud each track is now (see :meth:`pytidal.audio.Mixer.levels`).
 
@@ -1676,6 +1727,8 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                 return self._json(g.plan_edit(body))
             if route == "/api/volume":
                 return self._json(g.set_volume(body.get("track"), body["value"]))
+            if route == "/api/audition":
+                return self._json(g.audition(body))
             if route == "/api/cps":
                 cps = float(body["cps"])
                 if not 0.01 <= cps <= 10:

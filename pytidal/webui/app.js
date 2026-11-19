@@ -762,6 +762,7 @@ $("panel-keys").innerHTML = `<table class="keys-table">
 <tr><td><kbd>Ctrl</kbd>+<kbd>S</kbd></td><td>save the file (and run it, if "run on save" is ticked)</td></tr>
 <tr><td>roll: drag a note</td><td>up or down: its pitch; sideways: move it to another step; <kbd>Delete</kbd>: make it a rest; double-click an empty step: add a note</td></tr>
 <tr><td>roll: <kbd>Shift</kbd>+click notes</td><td>select several; drag one up or down to move them all, <kbd>Delete</kbd> removes them, <kbd>Esc</kbd> unselects</td></tr>
+<tr><td>roll: <b>hear</b> button</td><td>when on, a note is played once as you select it and as you drag it across rows (off: silent editing)</td></tr>
 <tr><td>roll: drag a note's top edge</td><td>its volume: the number of its <code>gain(...)</code> in the code is rewritten (the cursor shows two arrows on the edge)</td></tr>
 <tr><td><kbd>Shift</kbd>+drag on the timeline</td><td>loop that stretch (it is shaded on the timeline and the roll); <kbd>Shift</kbd>+click on the timeline stops looping</td></tr>
 <tr><td>drag the pin on the timeline</td><td>scrub through the song (it jumps when you let go; a paused song stays paused). Clicking anywhere on the bar moves the pin there</td></tr>
@@ -1259,13 +1260,24 @@ function drawRoll() {
    note there. The server works out the new text of the string(s) involved (pytidal/rolledit.py); the page puts it into the
    editor (so Ctrl+Z undoes it) and runs the block again. Where that is not possible, it says why. */
 let drag = null;
+/* Hearing a note: selecting a note or dragging it to another row plays it once (outside the song), so it can be edited by ear. */
+let hearNotes = true, lastAudition = 0;
+try { hearNotes = localStorage.getItem("pytidal.hear") !== "0"; } catch (e) { /* no storage: stay on */ }
+function audition(n, key) {
+  const now = performance.now();
+  if (!hearNotes || now - lastAudition < 70) return;
+  lastAudition = now;
+  const body = n.d ? { s: n.s || n.l, gain: n.g } : { s: n.s || "sine", note: key, gain: n.g };
+  if (n.d && n.s === "gm_drums") body.note = n.k;
+  api("/api/audition", body).catch(() => { /* a note that cannot be played is not worth a message */ });
+}
 R.set = [];                                                       // the notes selected together (Shift+click), when there are several
 const sameNote = (a, b) => a.t === b.t && a.a === b.a && a.k === b.k;
 function inSet(n) { return R.set.length > 1 && R.set.some((m) => sameNote(m, n)); }
 function toggleInSet(n) {                                         // Shift+click: add a note to the selection, or take it out
   if (!R.set.length && R.sel) R.set = [R.sel.note];
   const i = R.set.findIndex((m) => sameNote(m, n));
-  if (i >= 0) R.set.splice(i, 1); else R.set.push(n);
+  if (i >= 0) R.set.splice(i, 1); else { R.set.push(n); audition(n, n.k); }
   R.sel = R.set.length ? { t: n.t, a: n.a, k: n.k, note: R.set[R.set.length - 1] } : null;
   S.selRanges = R.set.flatMap(codeRangesOf);
   rollMessage(R.set.length > 1 ? `${R.set.length} notes selected: drag one up or down to move them all, Delete removes them. Esc unselects.`
@@ -1325,7 +1337,9 @@ window.addEventListener("mousemove", (e) => {
     const g = R._geom || { plotW: 400 }, rows = R._rows || { rowH: 10 }, n = drag.note, w0 = Math.max(n.b - n.a, 1 / 64);
     R._drag.moved = drag.moved;
     R._drag.steps = Math.round((dx / g.plotW) * R.cycles / w0);
-    R._drag.dsemi = n.d ? 0 : Math.round(-dy / rows.rowH);
+    const dsemi = n.d ? 0 : Math.round(-dy / rows.rowH);
+    if (dsemi !== R._drag.dsemi && drag.moved) audition(n, n.k + dsemi);          // hear each row the note passes
+    R._drag.dsemi = dsemi;
     return;
   }
   if (Math.abs(dx) > 4) { drag.moved = true; R.follow = false; $("roll-follow").classList.remove("on"); }
@@ -1397,6 +1411,7 @@ function codeRangesOf(note) {
   return out;
 }
 function selectNote(note) {
+  audition(note, note.k);
   R.set = [];
   R.sel = { t: note.t, a: note.a, k: note.k, note };
   S.selRanges = codeRangesOf(note);
@@ -1471,6 +1486,11 @@ rc.addEventListener("wheel", (e) => {
 function zoomRoll(f) { R.cycles = Math.min(64, Math.max(1, Math.round(R.cycles * f * 4) / 4)); R.data = null; }
 $("roll-zoom-in").onclick = () => zoomRoll(0.8);
 $("roll-zoom-out").onclick = () => zoomRoll(1.25);
+$("roll-hear").classList.toggle("on", hearNotes);
+$("roll-hear").onclick = () => {
+  hearNotes = !hearNotes; $("roll-hear").classList.toggle("on", hearNotes);
+  try { localStorage.setItem("pytidal.hear", hearNotes ? "1" : "0"); } catch (e) { /* ok */ }
+};
 $("roll-follow").onclick = () => { R.follow = !R.follow; $("roll-follow").classList.toggle("on", R.follow); };
 
 /* ----------------------------------------------------------------------------------------------- meters, scope */

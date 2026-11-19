@@ -1383,6 +1383,10 @@ Click a note: its characters light up in purple in the code (the pitch, and the 
 | double-click an **empty step** | a note is written into that `~` (the row you click decides the pitch, or the drum name on drum rows) |
 | `Esc` | unselect |
 
+**You hear what you edit.** Selecting a note plays it once, and dragging it up or down plays each row it passes, so a
+melody can be shaped by ear; the notes are played outside the song, so nothing is added to it. The **hear** button above the
+roll switches this off (it is remembered by the browser).
+
 Every edit is real text in the editor, so `Ctrl+Z` undoes it, and the block is run again at once. Edits only touch
 the characters that change. When a note cannot be edited the roll says why and leaves the code alone: the rhythm
 comes from a variable or a signal (`irand(8).segment(4)`), the sequence uses brackets, `*`, `/` or `< >` (pitch and

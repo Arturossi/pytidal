@@ -176,6 +176,22 @@ class StateAndTransportTests(Base):
         finally:
             srv.close()
 
+    def test_a_note_can_be_auditioned_outside_the_song(self):
+        srv = Server()
+        try:
+            played = srv.post("/api/audition", {"s": "sine", "note": 64, "gain": 0.7, "duration": 0.5})[1]
+            self.assertEqual(played["played"], {"s": "sine", "gain": 0.7, "note": 64})
+            drum = srv.post("/api/audition", {"s": "bd", "gain": 9, "duration": 99})[1]["played"]
+            self.assertEqual(drum, {"s": "bd", "gain": 2.0})                              # a drum has no key; the volume is limited
+            events = srv.sched.sink.events
+            self.assertEqual([(e.channel, e.value["s"]) for e in events], [("audition", "sine"), ("audition", "bd")])
+            self.assertEqual((events[0].duration, events[1].duration), (0.5, 2.0))        # the length is limited too
+            self.assertEqual(srv.sched.patterns, {})                                      # nothing was put into the song
+            for bad in ({}, {"s": ""}, {"s": "bd; x"}, {"s": "a" * 50}, {"s": "sine", "note": 200}):
+                self.assertEqual(srv.post("/api/audition", bad)[0], 400, bad)
+        finally:
+            srv.close()
+
     def test_hush_clears_the_tracks(self):
         self.srv.sched.set("d1", s("bd"))
         st = self.srv.post("/api/transport", {"action": "hush"})[1]
@@ -555,6 +571,8 @@ class StaticAssetTests(unittest.TestCase):
             self.assertIn(undoable, script)
         self.assertIn('id="btn-tap"', self.read("index.html"))                                   # and tap tempo is on the page
         self.assertIn('$("btn-tap")', script)
+        self.assertIn('id="roll-hear"', self.read("index.html"))                                 # hearing notes can be switched off
+        self.assertIn("/api/audition", script)
 
     def test_every_element_the_script_looks_up_exists_in_the_page(self):
         import re
