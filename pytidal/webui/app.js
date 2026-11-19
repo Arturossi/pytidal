@@ -1137,8 +1137,9 @@ function drawRoll() {
     const x0 = x(n.a), x1 = x(n.b); if (x1 < LABEL_W || x0 > w) continue;
     const y = n.d ? drumTop + drums.indexOf(n.k) * rowH : yMel(n.k);
     const name = tracks[n.t], on = audible[name] !== false, playing = pos >= n.a && pos < n.b && !st.paused;
-    const volumeDrag = R._drag && R._drag.kind === "gain" && R._drag.note === n ? R._drag : null;
-    const gv = volumeDrag ? volumeDrag.gain : n.g;                          // while its volume is dragged, show the new one
+    const volumeDrag = R._drag && R._drag.kind === "gain" && (R._drag.note === n || (R._drag.several && inSet(n))) ? R._drag : null;
+    const gv = !volumeDrag ? n.g : volumeDrag.several ? Math.min(2, Math.max(0, n.g + volumeDrag.gain - volumeDrag.note.g))
+                                                      : volumeDrag.gain;       // while the volume is dragged, show the new one
     ctx.globalAlpha = (on ? 0.35 + 0.65 * Math.min(gv, 1) : 0.18) + (playing ? 0.25 : 0);
     ctx.fillStyle = PALETTE[n.t % PALETTE.length];
     const bw = n.d ? Math.max(4, Math.min(x1 - x0, rowH + 2)) : Math.max(2, x1 - x0 - 1);
@@ -1151,7 +1152,7 @@ function drawRoll() {
     if (!n.d && bw > 22 && rowH > 9) { ctx.globalAlpha = 0.9; ctx.fillStyle = "#000"; ctx.font = "9px system-ui"; ctx.fillText(n.l, x0 + 2, y + rowH - 4); }
     if (volumeDrag && volumeDrag.moved) {                                    // the number being set, above the note
       ctx.globalAlpha = 1; ctx.fillStyle = "#fff"; ctx.font = "11px system-ui";
-      ctx.fillText(volumeDrag.gain.toFixed(2), x0, y - 3);
+      ctx.fillText(gv.toFixed(2), x0, y - 3);
     }
   }
   // the note being dragged: where it would land
@@ -1216,11 +1217,12 @@ rc.addEventListener("mousedown", (e) => {
     if (h) { toggleInSet(h); return; }
   }
   const q = e.button === 0 && !e.ctrlKey && !e.shiftKey ? hitRect(e) : null, hit = q ? q.note : null;
-  if (hit && hasGain(hit) && onTopEdge(e, q)) {                    // drag the top edge: the note's volume
-    selectNote(hit);
+  if (hit && hasGain(hit) && onTopEdge(e, q)) {                    // drag the top edge: the note's volume (all selected notes' volumes)
+    const several = inSet(hit);
+    if (!several) selectNote(hit);
     R._frozenLeft = R.left;
-    drag = { kind: "gain", note: hit, y: e.clientY, g0: hit.g, moved: false };
-    R._drag = { kind: "gain", note: hit, gain: hit.g, moved: false };
+    drag = { kind: "gain", note: hit, y: e.clientY, g0: hit.g, moved: false, several };
+    R._drag = { kind: "gain", note: hit, gain: hit.g, moved: false, several };
     return;
   }
   if (hit) {
@@ -1257,7 +1259,8 @@ window.addEventListener("mouseup", (e) => {
   if (d.kind === "gain") {
     const change = R._drag; R._drag = null; R._frozenLeft = null;
     if (!d.moved || Math.abs(change.gain - d.g0) < 0.005) return;
-    applyRollEdit(d.note, [{ action: "gain", value: change.gain }]);
+    if (d.several) applyRollEdit(R.set.slice(), [{ action: "gain", delta: change.gain - d.g0 }]);   // each by the same amount
+    else applyRollEdit(d.note, [{ action: "gain", value: change.gain }]);
     return;
   }
   if (d.kind === "note") {
@@ -1345,7 +1348,7 @@ function blockContaining(offset) {
 }
 async function applyRollEdit(note, actions, trackName) {
   const several = Array.isArray(note);                            // a list of notes: the same edit for all of them
-  const one = (n) => ({ k: n.k, a: n.a, b: n.b, t: n.t, x: n.x || [] });
+  const one = (n) => ({ k: n.k, a: n.a, b: n.b, t: n.t, g: n.g, x: n.x || [] });
   const first = several ? note[0] : note;
   const track = trackName || (first && R.data ? R.data.tracks[first.t] : null);
   try {

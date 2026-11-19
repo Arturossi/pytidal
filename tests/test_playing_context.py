@@ -188,7 +188,7 @@ class GuiTests(unittest.TestCase):
         self.assertIn([1, 1, 6, 8], active)                       # "bd"
         self.assertIn([1, 1, 9, 11], active)                      # "sn"
         self.assertIn([1, 1, 20, 21], active)                     # the "1" of the gain string
-        self.assertIn([1, 1, 23, 24], active)                     # the 5 of ".5"
+        self.assertIn([1, 1, 22, 24], active)                     # the whole ".5"
 
     def test_only_notes_that_are_sounding_now_are_reported(self):
         self.run_code('d1(s("bd"))\n')

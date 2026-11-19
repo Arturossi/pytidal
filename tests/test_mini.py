@@ -19,6 +19,13 @@ class MiniTests(unittest.TestCase):
     def test_numbers_are_numbers(self):
         self.assertEqual(vals(mini("1 2.5 -3")), [1, 2.5, -3])
 
+    def test_a_decimal_may_start_with_the_point(self):
+        self.assertEqual(vals(mini("1 .5 -.25 [.75 2]")), [1, 0.5, -0.25, 0.75, 2])      # .5 is 0.5, not a "." and a 5
+        self.assertEqual(vals(mini("0 .. 3")), [0, 1, 2, 3])                              # ranges are not decimals
+        self.assertEqual(vals(mini("0..3")), [0, 1, 2, 3])
+        self.assertEqual(vals(mini("bd*2 . hh hh")), ["bd", "bd", "hh", "hh"])            # a lone dot still splits feet
+        self.assertEqual(vals(mini("bd.5 sn")), ["bd.5", "sn"])                           # inside a word it is just a character
+
     def test_rest(self):
         self.assertEqual(vals(mini("bd ~ sn ~")), ["bd", "sn"])
         self.assertEqual(table(mini("~ bd")), [(Fr(1, 2), 1, "bd")])

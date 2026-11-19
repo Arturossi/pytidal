@@ -885,7 +885,8 @@ class Gui:
             ``{"track": name, "note": a note of the roll (with its "x"), "actions": [...]}``; with ``"notes": [...]`` instead of
             ``"note"`` the same pitch, gain or delete actions apply to several notes. An action is
             ``{"action": "pitch", "delta": semitones}``, ``{"action": "delete"}``, ``{"action": "move", "steps": n}``,
-            ``{"action": "gain", "value": volume}`` (rewrites the number of the note's ``gain(...)``) or
+            ``{"action": "gain", "value": volume}`` or ``{"action": "gain", "delta": change}`` (rewrite the number of the note's
+            ``gain(...)``; ``delta`` adds to the note's own gain, which the note carries as ``"g"``) or
             ``{"action": "insert", "time": cycle, "key": row, "label": drum name, "drum": bool}``.
 
         Returns
@@ -1030,12 +1031,12 @@ class Gui:
                         float(atom)
                     except ValueError:
                         raise EditError(f"{atom!r} is not a plain number, so the volume cannot be changed here") from None
-                    new = format_gain(float(act.get("value", 1.0)))
+                    if "delta" in act:                                             # several notes: each moves by the same amount
+                        new = format_gain(float(note.get("g", 1.0)) + float(act["delta"]))
+                    else:
+                        new = format_gain(float(act.get("value", 1.0)))
                     start = e["a"] + (len(working[e["i"]]) - len(original[e["i"]]))
-                    end = start + len(atom)
-                    if not e.get("n") and start > 0 and working[e["i"]][start - 1] == ".":
-                        start -= 1                                              # ".5" is read as "." and "5": take both
-                    working[e["i"]] = replace_range(working[e["i"]], start, end, new)
+                    working[e["i"]] = replace_range(working[e["i"]], start, start + len(atom), new)
                     notes_done.append(f"volume {atom} to {new}")
                 elif kind == "insert":
                     notes_done.append(self._plan_insert(track, act, original, working, grid_of_events=self._string_events))

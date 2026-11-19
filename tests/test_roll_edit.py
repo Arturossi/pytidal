@@ -154,7 +154,7 @@ class RollDescribesNotesTests(Roll):
         self.assertEqual((e["t"], e["a"], e["b"], e["l"], e["r"]), ("c3", 0, 2, 1, 1))
         self.assertEqual(code[e["c"] + e["a"]: e["c"] + e["b"]], "c3")                    # the column points at the atom
         self.assertEqual(second["x"][0]["t"], "e3")
-        self.assertEqual(second["x"][2]["t"], "5")
+        self.assertEqual(second["x"][2]["t"], ".5")
 
     def test_notes_whose_rhythm_is_not_text_are_marked_so_and_cannot_be_edited(self):
         self.run_code('name = "c3"\nd1(note(name).s("sine"))\nd2(note(irand(8).segment(2)))\n')
@@ -258,6 +258,15 @@ class SeveralNotesTests(Roll):
         code = self.run_code('d1(s("bd sn").gain("1 .5"))\n')
         new, _ = self.edit_many(code, self.notes(), {"action": "gain", "value": 0.25})
         self.assertEqual(new, 'd1(s("bd sn").gain("0.25 0.25"))\n')
+
+    def test_a_change_of_volume_is_added_to_each_note_and_clamped(self):
+        code = self.run_code('d1(s("bd sn").gain("1 .5"))\nd2(s("hh cp").gain(0.2).gain(1.9))\n')
+        new, _ = self.edit_many(code, self.notes(0), {"action": "gain", "delta": -0.25})
+        self.assertIn('.gain("0.75 0.25")', new)                                         # each by the same amount
+        new, _ = self.edit_many(code, self.notes(1)[:1], {"action": "gain", "delta": 0.5}, track="d2")
+        self.assertIn(".gain(0.2).gain(2)", new)                                         # the last gain wins; limited to 2
+        new, _ = self.edit_many(code, self.notes(0), {"action": "gain", "delta": -3})
+        self.assertIn('.gain("0 0")', new)
 
     def test_moving_and_adding_work_on_one_note_at_a_time(self):
         self.run_code('d1(note("c3 e3 ~ g3").s("sine"))\n')
