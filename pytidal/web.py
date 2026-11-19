@@ -599,6 +599,7 @@ class Gui:
                 "pos": float(s.position()), "cps": s.clock.cps, "paused": s.paused, "quiet": self.quiet, "length": None if not s.length else float(s.length),
                 "loop_start": None if not s.loop_start else float(s.loop_start), "sections": secs, "tracks": tracks,
                 "version": s.version, "looping": s._loop is not None, "now": time.time(),
+                "loop": None if s._loop is None else [float(s._loop[0]), float(s._loop[1])],
                 "file": os.path.basename(self.path) if self.path else None, "where": s.where()}
 
     def symbols(self) -> dict:
@@ -1275,17 +1276,20 @@ class Gui:
             raise FileNotFoundError(relative)
         return Path(job["folder"]) / relative
 
-    def transport(self, action: str, cycle=None) -> dict:
+    def transport(self, action: str, cycle=None, end=None) -> dict:
         """Control the player.
 
         Parameters
         ----------
-        action : {'play', 'pause', 'toggle', 'stop', 'seek', 'hush', 'quiet'}
+        action : {'play', 'pause', 'toggle', 'stop', 'seek', 'loop', 'unloop', 'hush', 'quiet'}
             ``play`` and ``pause`` as they say, ``toggle`` switches between them, ``stop`` goes back to the start and holds,
-            ``seek`` jumps to ``cycle``, ``hush`` removes every track, and ``quiet`` is the Hush button: it silences everything at
-            once and a second call brings the sound back (nothing is removed).
+            ``seek`` jumps to ``cycle``, ``loop`` repeats the stretch from ``cycle`` to ``end`` and ``unloop`` stops repeating,
+            ``hush`` removes every track, and ``quiet`` is the Hush button: it silences everything at once and a second call
+            brings the sound back (nothing is removed).
         cycle : float, optional
-            The cycle for ``seek``.
+            The cycle for ``seek``, or where the loop starts.
+        end : float, optional
+            Where the loop ends, for ``loop``.
 
         Returns
         -------
@@ -1322,6 +1326,13 @@ class Gui:
                     stop()                                 # tails and echoes too; the song itself keeps running, unheard
             elif mixer is not None:
                 mixer.set_volume(self.volume)
+        elif action == "loop":                               # repeat a stretch of the song (dragged on the timeline)
+            begin = Fraction(float(cycle)).limit_denominator(64)
+            s.loop_region(begin, Fraction(float(end)).limit_denominator(64), "now")
+            if s.paused:
+                s.seek(begin)                                 # a held song waits at the start of the loop
+        elif action == "unloop":
+            s.unloop()
         elif action == "hush":
             s.hush()
             stop = getattr(s.sink, "stop_all", None)          # a hush from the page is quiet at once, tails and all
@@ -1633,7 +1644,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                 return self._json(g.run(str(body.get("code", "")), str(body.get("mode", "all")),
                                         int(body.get("first_line", 1))))
             if route == "/api/transport":
-                return self._json(g.transport(str(body.get("action", "")), body.get("cycle")))
+                return self._json(g.transport(str(body.get("action", "")), body.get("cycle"), body.get("end")))
             if route == "/api/mute":
                 (g.sched.mute if body.get("on", True) else g.sched.unmute)(str(body["track"]))
                 return self._json(g.state())

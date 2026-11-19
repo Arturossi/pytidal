@@ -659,6 +659,47 @@ class Scheduler:
         if not (start <= pos < end):
             self.goto(label, when)
 
+    def loop_region(self, start, end, when: str = "bar") -> None:
+        """Repeat any stretch of the song, named or not, until :meth:`unloop`.
+
+        Parameters
+        ----------
+        start, end : number
+            The first cycle and the cycle where the stretch ends (it is repeated from ``end`` back to ``start``).
+        when : {'bar', 'section', 'now'}, default 'bar'
+            When to jump into the stretch if the song is not already inside it (see :meth:`goto`).
+
+        Raises
+        ------
+        ValueError
+            If ``start`` is negative or ``end`` is not after ``start``.
+
+        Examples
+        --------
+        >>> from pytidal import ListSink, Scheduler
+        >>> sched = Scheduler(ListSink())
+        >>> sched.loop_region(4, 8)
+        >>> sched.loop_range()
+        (Fraction(4, 1), Fraction(8, 1))
+        """
+        start, end = F(start), F(end)
+        if start < 0 or end <= start:
+            raise ValueError("a loop needs a start of 0 or more and an end after it")
+        self._loop = (start, end)
+        pos = self._song_pos(self.position())[1]
+        if not (start <= pos < end):
+            self.goto(start, when)
+
+    def loop_range(self):
+        """The stretch that is being repeated.
+
+        Returns
+        -------
+        tuple or None
+            ``(first cycle, end cycle)`` as fractions, or ``None`` when nothing is looped.
+        """
+        return self._loop
+
     def unloop(self) -> None:
         """Stop repeating a section."""
         self._loop = None

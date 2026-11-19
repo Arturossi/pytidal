@@ -161,6 +161,21 @@ class StateAndTransportTests(Base):
         self.assertEqual(self.srv.post("/api/goto", {"where": "nowhere"})[0], 400)
         self.assertEqual(self.srv.post("/api/mute", {})[0], 400)
 
+    def test_a_stretch_can_be_looped_and_released_from_the_page(self):
+        srv = Server()
+        try:
+            srv.sched.set("d1", s("bd"))
+            state = srv.post("/api/transport", {"action": "loop", "cycle": 4, "end": 8})[1]
+            self.assertEqual(state["loop"], [4.0, 8.0])
+            self.assertTrue(state["looping"])
+            self.assertIsNone(srv.post("/api/transport", {"action": "unloop"})[1]["loop"])
+            self.assertEqual(srv.post("/api/transport", {"action": "loop", "cycle": 5, "end": 5})[0], 400)   # an empty stretch
+            srv.post("/api/transport", {"action": "pause"})
+            held = srv.post("/api/transport", {"action": "loop", "cycle": 6, "end": 7.5})[1]
+            self.assertEqual((held["pos"], held["loop"], held["paused"]), (6.0, [6.0, 7.5], True))   # a held song waits at its start
+        finally:
+            srv.close()
+
     def test_hush_clears_the_tracks(self):
         self.srv.sched.set("d1", s("bd"))
         st = self.srv.post("/api/transport", {"action": "hush"})[1]

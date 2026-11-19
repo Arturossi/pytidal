@@ -1342,6 +1342,14 @@ the **pin on the timeline can be dragged** to scrub through the song (it jumps w
 chorus, edit, and press play. For code, the same moves exist on the scheduler: `scheduler.pause()`, `.resume()`,
 `.seek(cycle)`, `.rewind()`.
 
+### Looping a stretch
+
+Hold `Shift` and drag along the timeline to pick a stretch (it snaps to sixteenths of a cycle): it is shaded on the
+timeline and on the piano roll and repeats until you `Shift`+click the timeline, or jump somewhere outside it. This works
+for any part of the song, named or not, which makes it a good way to work on one bar while the rest waits. A held song
+waits at the start of the loop. From code the same thing is `scheduler.loop_region(start, end)` and `unloop()`; for a named
+section `loop("chorus")` does it.
+
 ### Volume and the level of every track
 
 - The **master volume** (the slider at the top) and a **fader on every track** scale what you hear, from 0 to 150 %.

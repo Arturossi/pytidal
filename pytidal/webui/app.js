@@ -762,6 +762,7 @@ $("panel-keys").innerHTML = `<table class="keys-table">
 <tr><td>roll: drag a note</td><td>up or down: its pitch; sideways: move it to another step; <kbd>Delete</kbd>: make it a rest; double-click an empty step: add a note</td></tr>
 <tr><td>roll: <kbd>Shift</kbd>+click notes</td><td>select several; drag one up or down to move them all, <kbd>Delete</kbd> removes them, <kbd>Esc</kbd> unselects</td></tr>
 <tr><td>roll: drag a note's top edge</td><td>its volume: the number of its <code>gain(...)</code> in the code is rewritten (the cursor shows two arrows on the edge)</td></tr>
+<tr><td><kbd>Shift</kbd>+drag on the timeline</td><td>loop that stretch (it is shaded on the timeline and the roll); <kbd>Shift</kbd>+click on the timeline stops looping</td></tr>
 <tr><td>drag the pin on the timeline</td><td>scrub through the song (it jumps when you let go; a paused song stays paused). Clicking anywhere on the bar moves the pin there</td></tr>
 <tr><td>click the piano roll</td><td>jump there; drag the background to look around; <kbd>Ctrl</kbd>+wheel zooms; the <b>follow</b> button keeps the playhead in view</td></tr>
 <tr><td>click a note</td><td>select it: the characters of the code that make it light up in the editor</td></tr>
@@ -819,8 +820,8 @@ function playMapped(pos, st) {                 // where the playhead sits inside
   return pos;
 }
 const fmt = (sec) => { sec = Math.max(0, sec); const m = Math.floor(sec / 60), s = Math.floor(sec % 60); return m + ":" + String(s).padStart(2, "0"); };
-async function transport(action, cycle) {
-  try { const st = await api("/api/transport", { action, cycle }); applyState(st); } catch (e) { log(e.message, "error"); }
+async function transport(action, cycle, end) {
+  try { const st = await api("/api/transport", { action, cycle, end }); applyState(st); } catch (e) { log(e.message, "error"); }
 }
 $("btn-play").onclick = () => transport(S.st && S.st.paused ? "play" : "pause");
 $("btn-stop").onclick = () => transport("stop");
@@ -971,6 +972,7 @@ function fitCanvas(c) {
 }
 const TL_BAND = 24;                              // the top part of the timeline: section names; below it: the ruler
 let tlDrag = null;                               // {cycle} while the pin is being moved
+let tlRegion = null;                             // {from, to} while a stretch to loop is being dragged out (Shift+drag)
 function tlRange(st) {
   if (st.length) return [0, st.length];
   const a = Math.floor(estPos() / 16) * 16; return [a, a + 16];
@@ -999,6 +1001,14 @@ function drawTimeline() {
     ctx.save(); ctx.beginPath(); ctx.rect(x0, 0, Math.max(x1 - x0 - 2, 1), TL_BAND); ctx.clip();
     ctx.fillStyle = css.getPropertyValue("--text"); ctx.fillText(s[0], x0 + 6, TL_BAND / 2 + 1); ctx.restore();
   });
+  const region = tlRegion ? [Math.min(tlRegion.from, tlRegion.to), Math.max(tlRegion.from, tlRegion.to)] : st.loop;
+  if (region) {                                                  // the stretch that is looped (or being chosen)
+    const x0 = x(Math.max(region[0], a)), x1 = x(Math.min(region[1], b));
+    ctx.fillStyle = css.getPropertyValue("--accent"); ctx.globalAlpha = tlRegion ? 0.28 : 0.2; ctx.fillRect(x0, 0, Math.max(x1 - x0, 2), h);
+    ctx.globalAlpha = 1; ctx.fillRect(x0, 0, 2, h); ctx.fillRect(Math.max(x1 - 2, x0), 0, 2, h);
+    ctx.fillStyle = css.getPropertyValue("--text"); ctx.font = "10px system-ui"; ctx.textBaseline = "middle";
+    if (x1 - x0 > 40) ctx.fillText("loop", x0 + 6, h - 6);
+  }
   if (st.loop_start) {
     ctx.strokeStyle = css.getPropertyValue("--ok"); ctx.setLineDash([4, 3]); ctx.beginPath();
     ctx.moveTo(x(st.loop_start), 0); ctx.lineTo(x(st.loop_start), h); ctx.stroke(); ctx.setLineDash([]);
@@ -1031,11 +1041,25 @@ function drawTimeline() {
 tl.parentElement.addEventListener("mousedown", (e) => {
   if (!S.st) return;
   e.preventDefault();
+  if (e.shiftKey) {                                              // Shift+drag: loop a stretch; Shift+click: stop looping
+    const c = tlCycleAt(e.clientX);
+    tlRegion = { from: c, to: c };
+    return;
+  }
   tlDrag = { cycle: tlCycleAt(e.clientX) };
   tl.parentElement.style.cursor = "grabbing";
 });
-window.addEventListener("mousemove", (e) => { if (tlDrag) tlDrag.cycle = tlCycleAt(e.clientX); });
+window.addEventListener("mousemove", (e) => {
+  if (tlDrag) tlDrag.cycle = tlCycleAt(e.clientX);
+  if (tlRegion) tlRegion.to = tlCycleAt(e.clientX);
+});
 window.addEventListener("mouseup", (e) => {
+  if (tlRegion) {
+    const a = Math.min(tlRegion.from, tlRegion.to), b = Math.max(tlRegion.from, tlRegion.to); tlRegion = null;
+    if (b - a >= 0.25) { transport("loop", a, b); log(`looping cycles ${a} to ${b}`, "dim"); }
+    else { transport("unloop"); log("loop stopped", "dim"); }
+    return;
+  }
   if (!tlDrag) return;
   const cycle = tlCycleAt(e.clientX); tlDrag = null;
   tl.parentElement.style.cursor = "";
@@ -1139,6 +1163,10 @@ function drawRoll() {
     ctx.strokeStyle = "#fff"; ctx.setLineDash([3, 2]); ctx.strokeRect(gx - 0.5, gy + 0.5, Math.max(4, x(n.b) - x(n.a) - 1) + 1, Math.max(2, rowH - 2)); ctx.setLineDash([]);
   }
   ctx.restore(); ctx.globalAlpha = 1;
+  if (st.loop) {                                                 // the looped stretch, shaded
+    const lx0 = Math.max(x(st.loop[0]), LABEL_W), lx1 = Math.min(x(st.loop[1]), w);
+    if (lx1 > lx0) { ctx.fillStyle = css.getPropertyValue("--accent"); ctx.globalAlpha = 0.1; ctx.fillRect(lx0, 16, lx1 - lx0, bottom - 16); ctx.globalAlpha = 1; }
+  }
   // playhead
   const px = x(pos);
   if (px >= LABEL_W && px <= w) { ctx.fillStyle = "#fff"; ctx.fillRect(px - 1, 0, 2, bottom); ctx.beginPath(); ctx.moveTo(px - 5, 0); ctx.lineTo(px + 5, 0); ctx.lineTo(px, 7); ctx.fill(); }
