@@ -1351,6 +1351,9 @@ chorus, edit, and press play. For code, the same moves exist on the scheduler: `
   (click again to release): double-clicking an empty place on the roll puts the new note there.
 - This is for listening. The faders do **not** change your code and are ignored by the export, which renders the
   song as written. Put the level you want in the code with `.gain(...)` and it is heard and exported.
+- The master volume and the faders are **remembered** for each song in a small `song.mix.json` next to the song file, and
+  come back when you start pytidal with it or open it from the **Open** list. When everything is back at 100 % the file is
+  removed again.
 
 ### Editing on the piano roll
 

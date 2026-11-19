@@ -19,3 +19,4 @@ build/
 dist/
 .venv/
 *.mid
+*.mix.json

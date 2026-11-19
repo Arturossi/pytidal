@@ -424,6 +424,9 @@ class Gui:
         self.startup = (None, "")                           # (run id, text) of the file run when the page opened
         self.volume = 1.0                                   # the volume knob and the faders, as set from the page
         self.track_volume: dict = {}
+        self.mix_delay = 0.4                                # seconds after the last change before the settings are written
+        self._mix_timer = None
+        self._mix_lock = threading.Lock()
         self.quiet = False                                  # the Hush button is down: everything is silent, nothing is lost
         base = Path(self.path).resolve().parent if self.path else Path.cwd()
         self.export_dir = base / "exports"                  # every export goes into a folder of its own in here
@@ -489,12 +492,14 @@ class Gui:
             mixer.taps.append(self._tap)
         self.sched.listeners.append(self._on_event)
         self.ns["__pt_loc"] = mark_location
+        self.load_mix()
         self._thread = threading.Thread(target=self._httpd.serve_forever, name="pytidal-gui", daemon=True)
         self._thread.start()
         return self.url
 
     def stop(self) -> None:
         """Stop the server and detach it from the scheduler and the mixer."""
+        self.flush_mix()
         if self._httpd:
             self._httpd.shutdown()
             self._httpd.server_close()
@@ -733,7 +738,71 @@ class Gui:
             self.track_volume[str(track)] = value
             if mixer is not None:
                 mixer.set_track_volume(str(track), value)
+        self._save_mix_soon()
         return self.state()
+
+    # ---- the volume knob and faders are remembered next to the song ----
+    def mix_path(self):
+        """Where the volume settings of the current song are kept.
+
+        Returns
+        -------
+        pathlib.Path or None
+            ``<song>.mix.json`` next to the song file, or ``None`` when there is no song file.
+        """
+        return Path(self.path).with_suffix(".mix.json") if self.path else None
+
+    def load_mix(self) -> None:
+        """Take the master volume and the track faders from the song's ``.mix.json`` (defaults if there is none).
+
+        A missing, damaged or odd file is ignored; values are limited to 0 to 2.
+        """
+        master, tracks = 1.0, {}
+        path = self.mix_path()
+        if path is not None and path.is_file():
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+                master = min(max(float(data.get("master", 1.0)), 0.0), 2.0)
+                tracks = {str(k): min(max(float(v), 0.0), 2.0) for k, v in dict(data.get("tracks") or {}).items()}
+            except (OSError, ValueError, TypeError, AttributeError):
+                master, tracks = 1.0, {}
+        self.volume, self.track_volume = master, tracks
+        mixer = getattr(self.sched.sink, "mixer", None)
+        if mixer is not None:
+            for name in set(mixer.track_volume) | set(tracks):          # tracks of an earlier song go back to 1
+                mixer.set_track_volume(name, tracks.get(name, 1.0))
+            if not self.quiet:
+                mixer.set_volume(master)
+
+    def _save_mix_soon(self) -> None:
+        """Write the settings shortly after the last change (a fader being dragged changes them many times a second)."""
+        if self.mix_path() is None:
+            return
+        with self._mix_lock:
+            if self._mix_timer is not None:
+                self._mix_timer.cancel()
+            self._mix_timer = threading.Timer(self.mix_delay, self.flush_mix)
+            self._mix_timer.daemon = True
+            self._mix_timer.start()
+
+    def flush_mix(self) -> None:
+        """Write the volume settings now (they are deleted again when everything is back to 1)."""
+        with self._mix_lock:
+            if self._mix_timer is not None:
+                self._mix_timer.cancel()
+                self._mix_timer = None
+        path = self.mix_path()
+        if path is None:
+            return
+        tracks = {k: round(v, 3) for k, v in self.track_volume.items() if v != 1.0}
+        try:
+            if self.volume == 1.0 and not tracks:
+                path.unlink(missing_ok=True)
+            else:
+                path.write_text(json.dumps({"master": round(self.volume, 3), "tracks": tracks}, indent=2) + "\n",
+                                encoding="utf-8")
+        except OSError:
+            pass                                                         # an unwritable folder must not stop the music
 
     def levels(self) -> dict:
         """How loud each track is now (see :meth:`pytidal.audio.Mixer.levels`).
@@ -1325,7 +1394,9 @@ class Gui:
             stop = getattr(self.sched.sink, "stop_all", None)
             if stop:
                 stop()
+        self.flush_mix()                                                  # the old song keeps its own settings
         self.path = str(path)
+        self.load_mix()
         result = self.run_file()
         self.sched.rewind()
         self.sched.pause()

@@ -418,6 +418,70 @@ class FileTests(unittest.TestCase):
         finally:
             srv.close()
 
+    def test_the_volume_settings_are_remembered_next_to_the_song(self):
+        d = tempfile.mkdtemp()
+        path = os.path.join(d, "song.py")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("d1(s('bd'))\n")
+        srv = Server(path)
+        try:
+            srv.post("/api/volume", {"track": None, "value": 0.6})
+            srv.post("/api/volume", {"track": "d1", "value": 1.5})
+            srv.post("/api/volume", {"track": "d2", "value": 1.0})
+            srv.gui.flush_mix()
+            with open(os.path.join(d, "song.mix.json"), encoding="utf-8") as f:
+                self.assertEqual(json.load(f), {"master": 0.6, "tracks": {"d1": 1.5}})      # a fader at 1 is not stored
+        finally:
+            srv.close()
+        again = Server(path)
+        try:
+            volume = again.get("/api/state")[1]["volume"]
+            self.assertEqual((volume["master"], volume["tracks"]), (0.6, {"d1": 1.5}))
+        finally:
+            again.close()
+
+    def test_back_to_the_defaults_leaves_no_file_and_a_damaged_file_is_ignored(self):
+        d = tempfile.mkdtemp()
+        path = os.path.join(d, "song.py")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("d1(s('bd'))\n")
+        srv = Server(path)
+        try:
+            srv.post("/api/volume", {"track": None, "value": 0.5})
+            srv.gui.flush_mix()
+            self.assertTrue(os.path.exists(os.path.join(d, "song.mix.json")))
+            srv.post("/api/volume", {"track": None, "value": 1.0})
+            srv.gui.flush_mix()
+            self.assertFalse(os.path.exists(os.path.join(d, "song.mix.json")))
+        finally:
+            srv.close()
+        with open(os.path.join(d, "song.mix.json"), "w", encoding="utf-8") as f:
+            f.write("{ this is not json")
+        again = Server(path)
+        try:
+            self.assertEqual(again.get("/api/state")[1]["volume"]["master"], 1.0)
+        finally:
+            again.close()
+
+    def test_opening_another_song_brings_its_own_volume_to_the_mixer(self):
+        d = tempfile.mkdtemp()
+        for name in ("a.py", "b.py"):
+            with open(os.path.join(d, name), "w", encoding="utf-8") as f:
+                f.write("d1(s('bd'))\n")
+        with open(os.path.join(d, "a.mix.json"), "w", encoding="utf-8") as f:
+            json.dump({"master": 0.4, "tracks": {"d1": 0.7}}, f)
+        mixer = Mixer(44100)
+        sink = type("Sink", (), {"mixer": mixer, "hush": lambda self: None, "stop_all": lambda self: None})()
+        srv = Server(os.path.join(d, "a.py"), sink=sink)
+        try:
+            self.assertEqual((mixer.volume, mixer.track_volume), (0.4, {"d1": 0.7}))       # loaded at the start
+            srv.post("/api/open", {"name": "b.py"})
+            self.assertEqual((mixer.volume, mixer.track_volume["d1"]), (1.0, 1.0))         # b has none: back to the defaults
+            srv.post("/api/open", {"name": "a.py"})
+            self.assertEqual((mixer.volume, mixer.track_volume["d1"]), (0.4, 0.7))
+        finally:
+            srv.close()
+
     def test_examples_are_listed_and_read_but_nothing_else_can_be(self):
         srv = Server()
         try:
