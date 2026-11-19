@@ -377,6 +377,49 @@ function acceptAc(i) {
 }
 acBox.addEventListener("mousedown", (e) => { const row = e.target.closest(".item"); if (row) { e.preventDefault(); acceptAc(+row.dataset.i); } });
 
+/* ---- a strip under the editor: what the mini-notation string under the cursor plays (parsed on the server, never run) ---- */
+const MINI_CALLS = new Set(["mini", "stack", "cat", "seq", "sequence", "fastcat", "slowcat", "timecat", "randcat", "struct", "mask",
+  "fast", "slow", "early", "late", "segment", "ply", "euclid", "chunk", "every", "iter", "degrade_by", "sometimes_by", "off", "arp", "slice", "splice"]);
+let previewTimer = null, previewKey = "";
+function stringUnderCaret() {                                 // {text} of the one-line string the cursor is in, if it is a pattern
+  const text = ta.value, pos = caret(), info = analyze(text, pos);
+  if (!info.inStr || info.inStr.triple || !info.call) return null;
+  const name = info.call.name, known = (S.symbols && S.symbols.controls) || [];
+  if (!MINI_CALLS.has(name) && !known.includes(name) && !/^d\d+$/.test(name)) return null;
+  if (["scale", "vowel", "kit", "bank"].includes(name)) return null;
+  const q = info.inStr.quote;
+  let end = pos;
+  while (end < text.length && text[end] !== q && text[end] !== "\n") { if (text[end] === "\\") end++; end++; }
+  if (text[end] !== q) return null;                           // not closed on this line: nothing to preview yet
+  return { text: text.slice(info.inStr.start, end), name };
+}
+function schedulePreview() {
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(showPreview, 150);
+}
+async function showPreview() {
+  const box = $("mini-preview"), found = stringUnderCaret();
+  if (!found || !found.text.trim()) { box.hidden = true; previewKey = ""; return; }
+  const cycles = /[<\/]/.test(found.text) ? 4 : 1;
+  const key = cycles + "|" + found.text;
+  if (key === previewKey && !box.hidden) return;
+  previewKey = key;
+  let r;
+  try { r = await api("/api/mini", { text: found.text, cycles }); } catch (e) { box.hidden = true; return; }
+  if (key !== previewKey) return;                              // the cursor moved on while we asked
+  box.hidden = false; box.classList.toggle("bad", !!r.error);
+  if (r.error) { box.innerHTML = `<div class="mp-title"><span>${esc(r.error)}</span></div>`; return; }
+  const lanes = Math.max(r.lanes, 1), lane = 15;
+  let html = `<div class="mp-title"><span>${esc(found.name)}(&hellip;): ${r.events.length} event${r.events.length === 1 ? "" : "s"}</span>` +
+             `<span>${r.cycles} cycle${r.cycles === 1 ? "" : "s"}</span></div><div class="mp-track" style="height:${lanes * lane + 2}px">`;
+  for (let c = 1; c < r.cycles; c++) html += `<div class="mp-cycle" style="left:${(c / r.cycles) * 100}%"></div>`;
+  for (const e of r.events) {
+    const w = Math.max(((e.b - e.a) / r.cycles) * 100, 0.4);
+    html += `<div class="mp-ev" title="${esc(e.v)}" style="left:${(e.a / r.cycles) * 100}%;width:${w}%;top:${1 + e.l * lane}px;height:${lane - 1}px">${esc(e.v)}</div>`;
+  }
+  box.innerHTML = html + "</div>";
+}
+
 /* ---- signature / help under the caret ---- */
 function updateHelpFromCaret() {
   if (!S.symbols) return;
@@ -489,15 +532,16 @@ function toggleComment() {
 }
 ta.addEventListener("keydown", onKey);
 ta.addEventListener("input", (e) => {
-  onEdit();
+  onEdit(); schedulePreview();
   const pos = caret(), ch = ta.value[pos - 1] || "";
   if (suppressAc || (e && /^history/.test(e.inputType || ""))) { closeAc(); updateStatus(); return; }   // undo/redo: no popup
   if (/[\w.]/.test(ch) || (analyze(ta.value, pos).inStr && /[\s\[<(,:]/.test(ch))) openAc(false); else closeAc();
   updateStatus(); updateHelpFromCaret();
 });
-ta.addEventListener("click", () => { closeAc(); updateStatus(); updateHelpFromCaret(); });
-ta.addEventListener("keyup", (e) => { if (!["ArrowDown", "ArrowUp", "Enter", "Tab", "Escape"].includes(e.key) || !ac.open) { if (e.key.startsWith("Arrow") || e.key === "Home" || e.key === "End") { closeAc(); updateStatus(); updateHelpFromCaret(); } } });
+ta.addEventListener("click", () => { closeAc(); updateStatus(); updateHelpFromCaret(); schedulePreview(); });
+ta.addEventListener("keyup", (e) => { if (!["ArrowDown", "ArrowUp", "Enter", "Tab", "Escape"].includes(e.key) || !ac.open) { if (e.key.startsWith("Arrow") || e.key === "Home" || e.key === "End") { closeAc(); updateStatus(); updateHelpFromCaret(); schedulePreview(); } } });
 ta.addEventListener("blur", () => setTimeout(closeAc, 150));
+ta.addEventListener("focus", schedulePreview);
 
 function updateStatus() {
   const lc = lineCol(caret());

@@ -815,6 +815,64 @@ class Gui:
         except OSError:
             pass                                                         # an unwritable folder must not stop the music
 
+    def preview_mini(self, text: str, cycles: int = 1) -> dict:
+        """What a mini-notation string plays, for the strip under the editor while you type it.
+
+        The string is only parsed, never run, so this is safe to call for every pause in typing.
+
+        Parameters
+        ----------
+        text : str
+            The notation, for example ``"bd*2 [~ sn]"`` (at most 400 characters).
+        cycles : int, default 1
+            How many cycles to show, from 1 to 8 (a pattern with ``<a b>`` needs more than one to show the alternation).
+
+        Returns
+        -------
+        dict
+            ``{"cycles": n, "events": [{"a": start, "b": end, "v": label, "l": lane}, ...], "lanes": count}`` where times are
+            in cycles and events that overlap (a chord) get different lanes; or ``{"error": message}`` when the text is not
+            valid notation.
+
+        Examples
+        --------
+        >>> from pytidal import ListSink, Scheduler
+        >>> from pytidal.repl import build_namespace
+        >>> from pytidal.web import Gui
+        >>> sched = Scheduler(ListSink())
+        >>> gui = Gui(sched, build_namespace(sched), port=0)
+        >>> [(e["a"], e["b"], e["v"]) for e in gui.preview_mini("bd [~ sn]")["events"]]
+        [(0.0, 0.5, 'bd'), (0.75, 1.0, 'sn')]
+        >>> gui.preview_mini("bd [sn")["error"].startswith("MiniError")
+        True
+        """
+        from .mini import MiniError, mini
+
+        text = str(text)
+        if len(text) > 400:
+            return {"error": "the string is too long to preview"}
+        cycles = min(max(int(cycles), 1), 8)
+        try:
+            events = mini(text).query_arc(Fraction(0), Fraction(cycles))
+        except MiniError as err:
+            return {"error": f"MiniError: {err}"}
+        except Exception as err:                                      # noqa: BLE001 (a preview must never raise)
+            return {"error": f"{type(err).__name__}: {err}"}
+        shown, lane_ends = [], []
+        for e in sorted((e for e in events if e.whole is not None and e.has_onset()), key=lambda e: (e.whole.begin, e.whole.end)):
+            value = e.value
+            label = str(value.get("s", value.get("note", ""))) if isinstance(value, dict) else str(value)
+            a, b = float(e.whole.begin), float(e.whole.end)
+            lane = next((i for i, end in enumerate(lane_ends) if end <= a + 1e-9), len(lane_ends))
+            if lane == len(lane_ends):
+                lane_ends.append(b)
+            else:
+                lane_ends[lane] = b
+            shown.append({"a": a, "b": b, "v": label[:24], "l": min(lane, 5)})
+            if len(shown) >= 300:
+                break
+        return {"cycles": cycles, "events": shown, "lanes": min(len(lane_ends), 6)}
+
     AUDITION_SOUND = re.compile(r"[A-Za-z0-9_:.\-]{1,40}")
 
     def audition(self, body: dict) -> dict:
@@ -1729,6 +1787,8 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                 return self._json(g.set_volume(body.get("track"), body["value"]))
             if route == "/api/audition":
                 return self._json(g.audition(body))
+            if route == "/api/mini":
+                return self._json(g.preview_mini(body.get("text", ""), body.get("cycles", 1)))
             if route == "/api/cps":
                 cps = float(body["cps"])
                 if not 0.01 <= cps <= 10:

@@ -1323,6 +1323,10 @@ pytidal prints a link such as `http://127.0.0.1:8765/?t=...` and opens it. The p
   argument highlighted while you type a call, or search all commands and controls by name or by what they do.
   The descriptions come from this guide. The Guide tab is this document with a search box, and the Examples tab
   loads the example songs.
+- **A preview of the string under the cursor.** Put the cursor inside a pattern string such as `s("bd*2 [~ sn]")` and a strip
+  appears under the editor showing what that string plays: one box per event, chords stacked, and four cycles instead of one
+  when the string uses `<a b>` or `/`. If the notation is wrong it shows the parser's message, so a mistake is seen as you type
+  it and not when you run. The string is only parsed, never run, so this is safe while you are still typing.
 - **Errors when you run** appear in the Console and as a red marker on the line that failed.
 - **What is playing is lit in the code.** While the song plays, the characters that make the notes sounding right now
   are highlighted in yellow: in `s("bd sn hh")` the `bd` lights up when the kick plays, then `sn`, and so on, and

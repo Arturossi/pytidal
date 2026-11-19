@@ -72,6 +72,12 @@ input:focus, textarea:focus { outline: 1px solid var(--accent); }
 .d1 { text-decoration: underline wavy var(--info); text-underline-offset: 3px; }
 .d2 { text-decoration: underline wavy var(--warn); text-underline-offset: 3px; }
 .d3 { text-decoration: underline wavy var(--err); text-underline-offset: 3px; }
+#mini-preview { position: relative; margin: 0; padding: 4px 12px 6px; background: var(--panel2); border-top: 1px solid var(--line); font: 11px var(--mono); color: var(--dim); }
+#mini-preview .mp-title { display: flex; justify-content: space-between; margin-bottom: 3px; white-space: nowrap; overflow: hidden; }
+#mini-preview .mp-track { position: relative; background: rgba(128,128,128,.10); border-radius: 3px; overflow: hidden; }
+#mini-preview .mp-cycle { position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(128,128,128,.45); }
+#mini-preview .mp-ev { position: absolute; box-sizing: border-box; background: var(--accent); color: #fff; border-radius: 2px; overflow: hidden; white-space: nowrap; padding: 0 3px; font: 10px/14px var(--mono); opacity: .9; }
+#mini-preview.bad { color: var(--err); }
 #editor-status { padding: 4px 12px; font: 12px var(--mono); background: var(--panel2); border-top: 1px solid var(--line); color: var(--dim); min-height: 26px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #editor-status.error { color: var(--err); } #editor-status.warning { color: var(--warn); } #editor-status.info { color: var(--info); }
 

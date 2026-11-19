@@ -192,6 +192,34 @@ class StateAndTransportTests(Base):
         finally:
             srv.close()
 
+    def test_a_mini_notation_string_can_be_previewed_without_running_anything(self):
+        srv = Server()
+        try:
+            r = srv.post("/api/mini", {"text": "bd*2 [sn,cp]"})[1]
+            self.assertEqual(r["cycles"], 1)
+            rows = [(e["v"], round(e["a"], 3), round(e["b"], 3), e["l"]) for e in r["events"]]
+            self.assertEqual(rows, [("bd", 0.0, 0.25, 0), ("bd", 0.25, 0.5, 0), ("sn", 0.5, 1.0, 0), ("cp", 0.5, 1.0, 1)])
+            self.assertEqual(r["lanes"], 2)                                            # the chord is stacked, not overlapped
+            alternating = srv.post("/api/mini", {"text": "<a b>", "cycles": 4})[1]
+            self.assertEqual([e["v"] for e in alternating["events"]], ["a", "b", "a", "b"])
+            self.assertEqual(srv.post("/api/mini", {"text": "a", "cycles": 99})[1]["cycles"], 8)       # limited
+            self.assertEqual(srv.sched.patterns, {})                                                    # nothing ran, nothing added
+        finally:
+            srv.close()
+
+    def test_a_preview_says_what_is_wrong_and_refuses_the_absurd(self):
+        srv = Server()
+        try:
+            self.assertTrue(srv.post("/api/mini", {"text": "bd [sn"})[1]["error"].startswith("MiniError"))
+            self.assertIn("too long", srv.post("/api/mini", {"text": "a " * 300})[1]["error"])
+            numbers = srv.post("/api/mini", {"text": "1 .5 {a b}%4"})[1]["events"]
+            self.assertEqual(numbers[0]["v"], "1")
+            self.assertEqual(numbers[1]["v"], "0.5")
+            many = srv.post("/api/mini", {"text": "a*64", "cycles": 8})[1]["events"]
+            self.assertEqual(len(many), 300)                                           # a pattern of 512 events is cut short
+        finally:
+            srv.close()
+
     def test_hush_clears_the_tracks(self):
         self.srv.sched.set("d1", s("bd"))
         st = self.srv.post("/api/transport", {"action": "hush"})[1]
@@ -573,6 +601,8 @@ class StaticAssetTests(unittest.TestCase):
         self.assertIn('$("btn-tap")', script)
         self.assertIn('id="roll-hear"', self.read("index.html"))                                 # hearing notes can be switched off
         self.assertIn("/api/audition", script)
+        self.assertIn('id="mini-preview"', self.read("index.html"))                             # the strip under the editor
+        self.assertIn("/api/mini", script)
 
     def test_every_element_the_script_looks_up_exists_in_the_page(self):
         import re
