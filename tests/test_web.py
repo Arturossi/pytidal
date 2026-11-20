@@ -292,6 +292,32 @@ class StateAndTransportTests(Base):
             else:
                 sys.modules["mido"] = saved
 
+    def test_the_setup_tab_gets_the_doctor_report_and_what_this_session_plays_through(self):
+        srv = Server()
+        try:
+            status, r = srv.get("/api/doctor")
+            self.assertEqual(status, 200)
+            names = [x["name"] for x in r["rows"]]
+            self.assertEqual(names[:2], ["python", "numpy"])
+            port = [x for x in r["rows"] if x["name"] == "browser port"][0]
+            self.assertEqual(port["status"], "ok")                                        # the page holds that port itself
+            self.assertIn(str(srv.port), port["detail"])
+            self.assertEqual(r["output"]["status"], "warn")                               # a list of events is not a speaker
+            self.assertIn("--sink audio", r["output"]["hint"])
+            self.assertTrue(r["summary"])
+            self.assertEqual(srv.get("/api/doctor", token=False)[0], 401)                 # like everything else, it needs the token
+        finally:
+            srv.close()
+        from pytidal.audio import Mixer
+
+        mixer_sink = type("LiveAudioSink", (), {"mixer": Mixer(44100), "handle": lambda self, ev: None})()
+        live = Server(sink=mixer_sink)
+        try:
+            out = live.get("/api/doctor")[1]["output"]
+            self.assertEqual((out["status"], out["detail"]), ("ok", "playing through the built-in synth (sounddevice)"))
+        finally:
+            live.close()
+
     def test_hush_clears_the_tracks(self):
         self.srv.sched.set("d1", s("bd"))
         st = self.srv.post("/api/transport", {"action": "hush"})[1]
@@ -677,6 +703,8 @@ class StaticAssetTests(unittest.TestCase):
         self.assertIn("/api/mini", script)
         self.assertIn('id="btn-rec"', self.read("index.html"))                                  # recording from a keyboard
         self.assertIn("/api/record", script)
+        self.assertIn('data-tab="setup"', self.read("index.html"))                               # the Setup tab
+        self.assertIn("/api/doctor", script)
 
     def test_every_element_the_script_looks_up_exists_in_the_page(self):
         import re

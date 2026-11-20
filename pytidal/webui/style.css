@@ -41,6 +41,12 @@ input:focus, textarea:focus { outline: 1px solid var(--accent); }
 #open-menu button.browse { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 7px; border-radius: 0 0 4px 4px; }
 #open-menu .dim { color: var(--dim); font-size: 11px; padding: 2px 8px; overflow-wrap: anywhere; }
 #filename { color: var(--dim); font-size: 12px; }
+.setup-table { border-collapse: collapse; margin-top: 6px; }
+.setup-table td { padding: 3px 10px 3px 0; vertical-align: top; }
+.setup-table .st { font: 11px var(--mono); text-transform: uppercase; white-space: nowrap; }
+.setup-table .st.ok { color: var(--ok); } .setup-table .st.warn { color: var(--warn); } .setup-table .st.missing { color: var(--err); }
+.setup-table .hint { color: var(--dim); }
+.setup-summary div { margin: 2px 0; }
 #filename.dirty::after { content: " \25CF"; color: var(--warn); }
 #conn { color: var(--err); font-size: 12px; }
 #conn.up { color: var(--ok); }

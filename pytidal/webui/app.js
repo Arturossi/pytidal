@@ -622,6 +622,7 @@ $("tabs").addEventListener("click", (e) => {
   if (b.dataset.tab === "guide") loadGuide();
   if (b.dataset.tab === "examples") loadExamples();
   if (b.dataset.tab === "export") loadExport();
+  if (b.dataset.tab === "setup") loadSetup();
 });
 
 function log(text, kind) {
@@ -710,6 +711,27 @@ $("panel-examples").addEventListener("click", async (e) => {
   const r = await api("/api/example?name=" + encodeURIComponent(row.dataset.n));
   ta.value = r.text; onEdit(); S.dirty = false; $("filename").classList.remove("dirty"); runLint();
 });
+
+/* setup: the --doctor report (what is installed, what is missing, how to fix it) and what this session plays through */
+async function loadSetup() {
+  $("panel-setup").textContent = "checking...";
+  let r;
+  try { r = await api("/api/doctor"); } catch (e) { $("panel-setup").textContent = e.message; return; }
+  const row = (x) => `<tr><td class="st ${x.status}">${x.status === "missing" ? "MISSING" : x.status}</td><td>${esc(x.name)}</td>` +
+    `<td>${esc(x.detail)}${x.hint && x.status !== "ok" ? `<div class="hint">&rarr; ${esc(x.hint)}</div>` : ""}</td></tr>`;
+  $("panel-setup").innerHTML = `<div class="setup-summary">${r.summary.map((l) => `<div>${esc(l)}</div>`).join("")}</div>` +
+    `<table class="setup-table">${row(r.output)}${r.rows.map(row).join("")}</table>` +
+    `<div class="dim" style="margin-top:6px">The same report is printed by <code>python -m pytidal --doctor</code>. It only looks: nothing is installed or changed.</div>`;
+}
+async function checkSetup() {                                   // once at the start: say so in the Console when no sound can be heard
+  try {
+    const r = await api("/api/doctor");
+    const missing = r.rows.filter((x) => x.status === "missing");
+    if (r.output.status !== "ok") log(`${r.output.detail}: ${r.output.hint} (see the Setup tab)`, "error");
+    else if (!r.rows.some((x) => x.name.startsWith("live audio") && x.status === "ok" && !/not needed/.test(x.detail))) log("no audio output was found: see the Setup tab", "error");
+    for (const x of missing) log(`${x.name}: ${x.detail} -> ${x.hint}`, "error");
+  } catch (e) { /* the report is a help, not a requirement */ }
+}
 
 /* export: the same options as the command line, written to a folder next to your song (see pytidal/export.py) */
 let exportPoll = null;
@@ -1625,6 +1647,7 @@ async function start() {
   try { indexSymbols(await api("/api/symbols")); renderHelpList(""); } catch (e) { log("could not load help: " + e.message, "error"); }
   scheduleHighlight(); runLint(); updateStatus();
   connect(); frame();
+  checkSetup();
   ta.focus();
 }
 window.addEventListener("beforeunload", (e) => { if (S.dirty) { e.preventDefault(); e.returnValue = ""; } });

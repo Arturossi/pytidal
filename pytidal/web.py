@@ -817,6 +817,44 @@ class Gui:
         except OSError:
             pass                                                         # an unwritable folder must not stop the music
 
+    SINK_NAMES = {"LiveAudioSink": "the built-in synth (sounddevice)", "PulseSink": "the built-in synth (PulseAudio)",
+                  "SuperDirtSink": "SuperDirt", "MidiSink": "a MIDI output"}
+
+    def doctor(self) -> dict:
+        """The ``--doctor`` report for the Setup tab, plus what this session is playing through.
+
+        Returns
+        -------
+        dict
+            ``{"rows": [...], "summary": [lines], "output": {"name", "status", "detail", "hint"}}``. The rows are those of
+            :func:`pytidal.doctor.check_all` (the port row describes this page instead of testing the port it already holds);
+            ``output`` says whether the notes are heard: a session started with ``--sink print`` only prints them.
+
+        Examples
+        --------
+        >>> from pytidal import ListSink, Scheduler
+        >>> from pytidal.repl import build_namespace
+        >>> from pytidal.web import Gui
+        >>> sched = Scheduler(ListSink())
+        >>> report = Gui(sched, build_namespace(sched), port=0).doctor()
+        >>> report["output"]["status"], report["rows"][0]["name"]
+        ('warn', 'python')
+        """
+        from .doctor import OK, WARN, check_all, summary
+
+        rows = check_all()
+        for row in rows:
+            if row["name"] == "browser port":
+                row.update(status=OK, detail=f"this page is served on port {self.port}", hint="")
+        kind = type(self.sched.sink).__name__
+        if kind in self.SINK_NAMES:
+            output = {"name": "this session", "status": OK, "detail": f"playing through {self.SINK_NAMES[kind]}", "hint": ""}
+        else:
+            output = {"name": "this session", "status": WARN,
+                      "detail": "the notes are printed, not played" if kind == "PrintSink" else f"notes go to {kind}, not a speaker",
+                      "hint": "start pytidal with --sink audio (the default for --gui) to hear them"}
+        return {"rows": rows, "summary": summary(rows), "output": output}
+
     def record(self, body: dict) -> dict:
         """Listen to a MIDI keyboard for a few cycles and write what was played as a line of code.
 
@@ -1760,6 +1798,8 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                                    "run_id": run_id, "ran_text": ran})
             if route == "/api/songs":
                 return self._json(g.list_songs())
+            if route == "/api/doctor":
+                return self._json(g.doctor())
             if route == "/api/export_info":
                 return self._json(g.export_info())
             if route == "/api/export":
