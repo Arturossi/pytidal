@@ -13,7 +13,8 @@ beat to exporting seamless game loops, with every command explained and every ex
 
 ```powershell
 cd E:\Desktop\oka\pytidal
-python -m unittest discover -s tests -t .      # 856 tests (the export tests need `soundfile`, the real-soundfont ones need a font; they skip without)
+python -m unittest discover -s tests -t .      # 868 tests (the export tests need `soundfile`, the real-soundfont ones need a font; they skip without)
+python -m pytidal --doctor                     # what is installed and what is missing, with the fix for each
 python -m pytidal                              # REPL, prints events
 python -m pytidal examples/song.py --watch     # re-runs the file every time you save it
 ```
@@ -374,7 +375,7 @@ rendered mix; no imaging package needed (`pytidal/viz.py`).
 - `pytidal/viz.py` piano roll, waveform, spectrogram, PNG writer
 - `pytidal/web.py` + `pytidal/webui/` the browser view (server, editor, piano roll, player); `pytidal/lint.py` the song-file checker
 - `pytidal/loopcheck.py` clicks and level jumps at a loop's seam
-- `pytidal/repl.py` command line: REPL, watch mode, `--render`, `--stems`, `--midi`, pictures
+- `pytidal/repl.py` command line: REPL, watch mode, `--render`, `--stems`, `--midi`, pictures; `pytidal/doctor.py` the `--doctor` installation check
 - `pytidal/export.py` one `export_song()` for the command line and the page; `pytidal/rolledit.py` the code edits behind the piano roll
 - `docs/` the guide, the Sphinx project (`conf.py`, `index.rst`, `api/`) and `PROVENANCE.md`
 

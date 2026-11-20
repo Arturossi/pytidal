@@ -42,6 +42,7 @@ they come from.
    :caption: Tools
 
    repl
+   doctor
    lint
    web
    rolledit

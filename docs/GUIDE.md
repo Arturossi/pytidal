@@ -1554,6 +1554,12 @@ patterns will not match theirs exactly.
 
 ## 18. Troubleshooting
 
+**First, run the doctor.** `python -m pytidal --doctor` looks at your machine and says, line by line, what is installed and
+what is not (the audio output, `sounddevice`/`pacat`, `soundfile`/`ffmpeg`, `mido` and your MIDI keyboard, the soundfont, your
+sample folders, the port of the browser view), with the command that fixes each missing piece, and then what you can do now: play
+live, write ogg/flac/mp3 files, record a keyboard. It only looks; it installs and changes nothing. A `warn` is something optional
+or worth knowing, `MISSING` is something pytidal needs.
+
 **I hear nothing with `--sink audio`.** Install `sounddevice` (`pip install sounddevice`). In WSL2 it falls back
 to PulseAudio through `pacat` (`sudo apt install pulseaudio-utils`). With `--sink print` you should at least
 see events. To rule out the sink, render a file with `--render`.

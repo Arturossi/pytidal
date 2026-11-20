@@ -209,6 +209,8 @@ def main(argv=None) -> int:
                     help="with --render/--stems: start at this cycle (with --to, render that range of cycles)")
     ap.add_argument("--to", dest="range_to", type=float, metavar="CYCLE",
                     help="with --render/--stems: stop at this cycle (a range like --from 8 --to 16)")
+    ap.add_argument("--doctor", action="store_true",
+                    help="check what is installed (audio output, mido, soundfile, soundfont, ...) and how to fix what is missing")
     ap.add_argument("--no-loop-tags", action="store_true",
                     help="with --loop, do not store loop points in wav/ogg/flac files")
     ap.add_argument("--soundfont", metavar="FILE.sf2",
@@ -216,6 +218,10 @@ def main(argv=None) -> int:
     ap.add_argument("--soundfont-mono", action="store_true",
                     help="with --soundfont: mix each soundfont note to mono before panning (default keeps the stereo image)")
     args = ap.parse_args(argv)
+    if args.doctor:
+        from .doctor import main as doctor
+
+        return doctor()
     for folder in args.samples or []:
         from .samples import samples
 

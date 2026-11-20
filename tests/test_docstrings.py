@@ -17,7 +17,7 @@ PACKAGE = pathlib.Path(__file__).resolve().parent.parent / "pytidal"
 DOCTEST_MODULES = [
     "pytidal.pattern", "pytidal.mini", "pytidal.controls", "pytidal.more", "pytidal.scheduler", "pytidal.samples",
     "pytidal.export", "pytidal.viz", "pytidal.rolledit", "pytidal.midi", "pytidal.audio", "pytidal.tags",
-    "pytidal.loopcheck", "pytidal.lint", "pytidal.sf2", "pytidal.osc", "pytidal.web", "pytidal.repl",
+    "pytidal.loopcheck", "pytidal.lint", "pytidal.doctor", "pytidal.sf2", "pytidal.osc", "pytidal.web", "pytidal.repl",
 ]
 
 # every module of the package must be complete; the browser server's request handler is plumbing
