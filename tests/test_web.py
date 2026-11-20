@@ -763,6 +763,51 @@ class EventsAndAudioTests(unittest.TestCase):
         finally:
             srv.close()
 
+    def count_ticks(self, srv, seconds):
+        """How many tick events the stream sends in ``seconds`` (read on a thread, because a read waits for data)."""
+        import threading
+        import time
+
+        conn = http.client.HTTPConnection("127.0.0.1", srv.port, timeout=5)
+        conn.request("GET", "/api/events?t=test-token", headers={"Host": f"127.0.0.1:{srv.port}"})
+        r = conn.getresponse()
+        count = [0]
+
+        def read():
+            try:
+                for line in r.fp:
+                    if line == b"event: tick\n":
+                        count[0] += 1
+            except OSError:
+                pass
+
+        thread = threading.Thread(target=read, daemon=True)
+        thread.start()
+        time.sleep(seconds)
+        conn.close()
+        thread.join(2)
+        return count[0]
+
+    def test_a_still_page_gets_a_heartbeat_not_fifteen_messages_a_second(self):
+        srv = Server()
+        try:
+            srv.sched.set("d1", s("bd"))
+            srv.sched.pause()
+            still = self.count_ticks(srv, 2.6)
+            self.assertGreaterEqual(still, 2)                                              # the first one, then a heartbeat a second
+            self.assertLessEqual(still, 5)
+        finally:
+            srv.close()
+
+    def test_a_playing_page_still_gets_every_tick(self):
+        srv = Server()
+        try:
+            srv.sched.set("d1", s("bd"))
+            srv.sched.resume()
+            self.assertGreaterEqual(self.count_ticks(srv, 1.0), 10)                       # the position moves, so each one differs
+        finally:
+            srv.close()
+
     def test_the_stream_needs_the_token(self):
         srv = Server()
         try:

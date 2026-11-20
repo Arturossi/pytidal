@@ -1870,14 +1870,19 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         self.send_header("Connection", "close")
         self.end_headers()
         g = self.owner
+        last, last_sent = None, 0.0
         try:
             while True:
                 payload = g.state()
                 payload["audio"] = g.audio_view()
                 payload["active"] = g.active_locations()
                 payload["levels"] = g.levels()
-                self.wfile.write(b"event: tick\ndata: " + json.dumps(payload).encode("utf-8") + b"\n\n")
-                self.wfile.flush()
+                now = time.monotonic()
+                key = json.dumps({k: v for k, v in payload.items() if k != "now"}, sort_keys=True)
+                if key != last or now - last_sent >= 1.0:           # nothing changed: only a heartbeat, once a second
+                    self.wfile.write(b"event: tick\ndata: " + json.dumps(payload).encode("utf-8") + b"\n\n")
+                    self.wfile.flush()
+                    last, last_sent = key, now
                 time.sleep(0.066)
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
             return
