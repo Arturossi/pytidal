@@ -71,6 +71,49 @@ def section_span(sections: list, section: str | None, cycles, names=()) -> tuple
     return begin, end - begin
 
 
+def range_span(start, end, cycles) -> tuple:
+    """Find where to start and how long to render for a range of cycles given as ``--from`` and ``--to``.
+
+    Parameters
+    ----------
+    start : number or None
+        The first cycle, or ``None`` for the beginning of the song.
+    end : number or None
+        The cycle where the range ends, or ``None`` to use ``cycles`` from ``start``.
+    cycles : number
+        The length to use when ``end`` is not given.
+
+    Returns
+    -------
+    tuple
+        ``(first cycle, number of cycles)`` as fractions (to sixty-fourths of a cycle).
+
+    Raises
+    ------
+    ExportError
+        If ``start`` is negative or ``end`` is not after ``start``.
+
+    Examples
+    --------
+    >>> from pytidal.export import range_span
+    >>> range_span(4, 12, 99)
+    (Fraction(4, 1), Fraction(8, 1))
+    >>> range_span(None, 6.5, 99)
+    (Fraction(0, 1), Fraction(13, 2))
+    >>> range_span(3, None, 2)
+    (Fraction(3, 1), 2)
+    """
+    begin = Fraction(0) if start is None else Fraction(float(start)).limit_denominator(64)
+    if begin < 0:
+        raise ExportError("--from cannot be negative")
+    if end is None:
+        return begin, cycles
+    stop = Fraction(float(end)).limit_denominator(64)
+    if stop <= begin:
+        raise ExportError("--to must be after --from")
+    return begin, stop - begin
+
+
 def export_song(patterns: dict, cps: float, *, mix=None, stems=None, stems_format: str = "wav", midi=None, roll=None,
                 waveform=None, spectrogram=None, cycles=8, begin=0, section_label=None, loop: bool = False,
                 check_loop: bool = False, loop_tags: bool = True, float32: bool = False, quality: float = 6.0,

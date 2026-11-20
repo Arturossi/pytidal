@@ -1099,6 +1099,16 @@ python -m pytidal song.py --stems stems --section chorus --loop --format ogg
 
 Needs sections named in `arrange`. Use it to export each part of a song as its own loop.
 
+Any other stretch, named or not, is `--from` and `--to` (in cycles; the browser's Export tab has the same as "the looped
+stretch"):
+
+```bash
+python -m pytidal song.py --render bars.wav --from 8 --to 12.5 --loop
+python -m pytidal song.py --render tail.wav --from 16 --cycles 4      # from cycle 16, four cycles long
+```
+
+`--to` must come after `--from`, and `--section` cannot be combined with them.
+
 ### Fading and crossfading in the pattern
 
 If a loop has no natural ending, build the fix into the music (part 6):

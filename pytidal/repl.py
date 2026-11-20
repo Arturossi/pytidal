@@ -205,6 +205,10 @@ def main(argv=None) -> int:
     ap.add_argument("--solo", metavar="d1", help="with --render/--stems: render only these tracks")
     ap.add_argument("--section", metavar="NAME",
                     help="with --render/--stems: render only this named section of the song (see arrange)")
+    ap.add_argument("--from", dest="range_from", type=float, metavar="CYCLE",
+                    help="with --render/--stems: start at this cycle (with --to, render that range of cycles)")
+    ap.add_argument("--to", dest="range_to", type=float, metavar="CYCLE",
+                    help="with --render/--stems: stop at this cycle (a range like --from 8 --to 16)")
     ap.add_argument("--no-loop-tags", action="store_true",
                     help="with --loop, do not store loop points in wav/ogg/flac files")
     ap.add_argument("--soundfont", metavar="FILE.sf2",
@@ -248,14 +252,21 @@ def main(argv=None) -> int:
         names = [n for n in names if sched.audible(n)]                # also honours mute(...) lines in the file
         if not names:
             raise SystemExit("pytidal: every track is muted (check --mute / --solo and mute(...) in the file)")
-        from .export import ExportError, export_song, section_span
+        from .export import ExportError, export_song, range_span, section_span
 
         patterns = {n: sched.patterns[n] for n in names}
         try:
-            begin, cycles = section_span(sched._sections(), args.section, args.cycles, list(sched.marks))
+            if args.range_from is not None or args.range_to is not None:
+                if args.section:
+                    raise ExportError("use either --section or --from/--to, not both")
+                begin, cycles = range_span(args.range_from, args.range_to, args.cycles)
+                label = f"cycles {float(begin):g} to {float(begin + cycles):g}"
+            else:
+                begin, cycles = section_span(sched._sections(), args.section, args.cycles, list(sched.marks))
+                label = args.section
             export_song(patterns, cps, mix=args.render, stems=args.stems, stems_format=args.format, midi=args.midi,
                         roll=args.piano_roll, waveform=args.waveform, spectrogram=args.spectrogram, cycles=cycles,
-                        begin=begin, section_label=args.section, loop=args.loop, check_loop=args.check_loop,
+                        begin=begin, section_label=label, loop=args.loop, check_loop=args.check_loop,
                         loop_tags=not args.no_loop_tags, float32=args.float, quality=args.quality,
                         samplerate=args.samplerate)
         except ExportError as err:

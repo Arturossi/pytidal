@@ -382,6 +382,32 @@ class CommandLineParityTests(unittest.TestCase):
         self.assertIn("seam", text)
         self.assertEqual(wav_frames(os.path.join(d, "m.wav"))[0], 4 * 22050)             # 2 cycles at 0.5 cps
 
+    def test_any_range_of_cycles_can_be_rendered(self):
+        import contextlib
+        import io
+
+        from pytidal.repl import main
+
+        d = tmp()
+        song = os.path.join(d, "song.py")
+        open(song, "w").write('d1(arrange(("a", 2, s("bd")), ("b", 2, s("sn"))))\n')
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = main([song, "--from", "1", "--to", "3.5", "--render", os.path.join(d, "r.wav"), "--loop",
+                         "--samplerate", "22050"])
+        self.assertEqual(code, 0)
+        self.assertEqual(wav_frames(os.path.join(d, "r.wav"))[0], 5 * 22050)             # 2.5 cycles at 0.5 cps
+        self.assertIn("cycles 1 to 3.5", out.getvalue())
+        with contextlib.redirect_stdout(io.StringIO()):
+            code = main([song, "--from", "2", "--render", os.path.join(d, "s.wav"), "--cycles", "1", "--loop",
+                         "--samplerate", "22050"])                                        # a start and the usual length
+        self.assertEqual(wav_frames(os.path.join(d, "s.wav"))[0], 2 * 22050)
+        for argv in (["--from", "3", "--to", "3"], ["--from", "5", "--to", "2"], ["--from", "-1", "--to", "2"],
+                     ["--section", "a", "--from", "0", "--to", "1"]):
+            with self.assertRaises(SystemExit) as cm:
+                main([song, "--render", os.path.join(d, "x.wav")] + argv)
+            self.assertIn("pytidal:", str(cm.exception))
+
 
 if __name__ == "__main__":
     unittest.main()

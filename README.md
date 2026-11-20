@@ -13,7 +13,7 @@ beat to exporting seamless game loops, with every command explained and every ex
 
 ```powershell
 cd E:\Desktop\oka\pytidal
-python -m unittest discover -s tests -t .      # 845 tests (the export tests need `soundfile`, the real-soundfont ones need a font; they skip without)
+python -m unittest discover -s tests -t .      # 846 tests (the export tests need `soundfile`, the real-soundfont ones need a font; they skip without)
 python -m pytidal                              # REPL, prints events
 python -m pytidal examples/song.py --watch     # re-runs the file every time you save it
 ```
@@ -220,6 +220,7 @@ where()                           # "cycle 21.37  section 'b' bar 2 of 8  | loop
   is saved, so renaming one does not leave the old name behind.
 - For exports, `--section chorus` renders just that section (`--section chorus --loop` makes it a seamless loop):
   `python -m pytidal examples/ballad_tracks.py --stems stems --section b --loop --format ogg`.
+  Any stretch: `--from 8 --to 12.5` (in cycles).
 
 ## Exporting for a game: stems and seamless loops
 
