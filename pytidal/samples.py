@@ -25,11 +25,13 @@ from __future__ import annotations
 import os
 import sys
 import threading
-
-import numpy as np
+from typing import TYPE_CHECKING
 
 from .controls import as_params
 from .pattern import Pattern, reify
+
+if TYPE_CHECKING:                        # numpy is imported where audio is read, so "import pytidal" stays quick
+    import numpy as np
 
 EXTENSIONS = (".wav", ".flac", ".ogg", ".aif", ".aiff", ".mp3", ".opus")
 _BANK: dict = {}                       # sound name -> sorted list of file paths
@@ -133,6 +135,7 @@ def _read_environment() -> None:
 
 # ---- reading files --------------------------------------------------------------------------------------------
 def _read_wav(path: str):
+    import numpy as np
     import wave
 
     with wave.open(path, "rb") as w:
@@ -174,6 +177,7 @@ def load_file(path: str):
     ValueError
         If a WAV file uses an unsupported sample size.
     """
+    import numpy as np
     hit = _FILES.get(path)
     if hit is not None:
         return hit
@@ -194,6 +198,7 @@ def load_file(path: str):
 
 
 def _at_rate(path: str, sr: int) -> np.ndarray:
+    import numpy as np
     key = (path, sr)
     out = _RESAMPLED.get(key)
     if out is None:
@@ -267,6 +272,7 @@ def sample_voice(name: str, params: dict, duration: float, sr: int):
         The audio, mono ``(n,)`` or stereo ``(n, 2)``, with a click-free start and end; ``None`` if ``name`` is not a
         registered sample or the chosen part is empty.
     """
+    import numpy as np
     path = find(name, params)
     if path is None:
         return None

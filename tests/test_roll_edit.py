@@ -172,7 +172,7 @@ class RollDescribesNotesTests(Roll):
         conn.request("GET", "/api/roll?from=0&to=1", headers={"Host": f"127.0.0.1:{self.gui.port}", "X-Pytidal-Token": "t"})
         data = json.loads(conn.getresponse().read())
         conn.close()
-        self.assertEqual(data["notes"][0]["x"][0]["f"], "note")
+        self.assertEqual(data["places"][data["notes"][0]["p"]][0]["f"], "note")            # each list of places is sent once
 
 
 class VolumeTests(Roll):

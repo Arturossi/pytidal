@@ -378,6 +378,42 @@ def roll_notes(patterns: dict, begin: float, end: float, max_notes: int = MAX_NO
     return {"tracks": names, "notes": notes, "errors": errors}
 
 
+def pack_places(data: dict) -> dict:
+    """Send each list of code places once: notes refer to it by number.
+
+    The notes of a song share a handful of places (one per string of the code), so writing them out for every note made the
+    piano roll's message several times bigger than it needed to be.
+
+    Parameters
+    ----------
+    data : dict
+        A result of :func:`roll_notes`, whose notes may carry ``"x"`` (their places).
+
+    Returns
+    -------
+    dict
+        The same data, with the distinct lists in ``"places"`` and each note's ``"x"`` replaced by ``"p"``, its index there.
+
+    Examples
+    --------
+    >>> pack_places({"notes": [{"k": 1, "x": [{"i": 3}]}, {"k": 2, "x": [{"i": 3}]}, {"k": 3}]})
+    {'notes': [{'k': 1, 'p': 0}, {'k': 2, 'p': 0}, {'k': 3}], 'places': [[{'i': 3}]]}
+    """
+    index: dict = {}
+    places: list = []
+    notes = []
+    for note in data.get("notes", []):
+        if "x" in note:
+            note = dict(note)
+            key = json.dumps(note.pop("x"), sort_keys=True)
+            if key not in index:
+                index[key] = len(places)
+                places.append(json.loads(key))
+            note["p"] = index[key]
+        notes.append(note)
+    return {**data, "notes": notes, "places": places}
+
+
 # ---- the server ---------------------------------------------------------------------------------------------------
 class Gui:
     """The browser front end for a running scheduler.
@@ -1790,7 +1826,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                 begin = float((query.get("from") or ["0"])[0])
                 end = float((query.get("to") or ["16"])[0])
                 end = min(end, begin + 256)
-                return self._json(g.roll(begin, end))
+                return self._json(pack_places(g.roll(begin, end)))
             if route == "/api/file":
                 text = Path(g.path).read_text(encoding="utf-8") if g.path and os.path.isfile(g.path) else ""
                 run_id, ran = g.startup

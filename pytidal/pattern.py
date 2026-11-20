@@ -43,6 +43,8 @@ def F(x) -> Fraction:
     >>> F(0.1)
     Fraction(1, 10)
     """
+    if type(x) is Fraction:                       # the common case, checked the cheapest way
+        return x
     if isinstance(x, Fraction):
         return x
     if isinstance(x, bool):
@@ -73,6 +75,8 @@ def sam(t) -> Fraction:
     >>> sam(2.75)
     Fraction(2, 1)
     """
+    if type(t) is Fraction:
+        return Fraction(t.numerator // t.denominator)
     return Fraction(math.floor(t))
 
 
@@ -99,8 +103,8 @@ class Span:
     __slots__ = ("begin", "end")
 
     def __init__(self, begin, end):
-        self.begin = F(begin)
-        self.end = F(end)
+        self.begin = begin if type(begin) is Fraction else F(begin)
+        self.end = end if type(end) is Fraction else F(end)
 
     def __eq__(self, other):
         return isinstance(other, Span) and self.begin == other.begin and self.end == other.end
@@ -130,10 +134,13 @@ class Span:
         >>> Span(0.5, 2.25).span_cycles()
         [Span(1/2, 1), Span(1, 2), Span(2, 9/4)]
         """
-        if self.begin == self.end:
-            return [Span(self.begin, self.end)]
-        out = []
         begin, end = self.begin, self.end
+        if begin == end:
+            return [self]
+        first = begin.numerator // begin.denominator if type(begin) is Fraction else math.floor(begin)
+        if end <= first + 1:                          # inside one cycle (spans are never changed in place, so self will do)
+            return [self]
+        out = []
         end_sam = sam(end)
         while end > begin:
             if sam(begin) == end_sam:
@@ -173,7 +180,7 @@ class Span:
             ``Span(max(begins), min(ends))``. If the spans do not overlap the result is reversed (``begin > end``); use
             :meth:`subspan` when that matters.
         """
-        return Span(max(self.begin, other.begin), min(self.end, other.end))
+        return _span(max(self.begin, other.begin), min(self.end, other.end))
 
     def subspan(self, other: "Span") -> "Span | None":
         """Intersect with another span, checking that they really overlap.
@@ -198,7 +205,20 @@ class Span:
                 return None
             if b == other.end and other.begin < other.end:
                 return None
-        return Span(b, e)
+        return _span(b, e)
+
+
+def _span(begin: Fraction, end: Fraction) -> Span:
+    """A Span from two values that are already Fractions (the engine's own arithmetic), without converting them."""
+    s = object.__new__(Span)
+    s.begin, s.end = begin, end
+    return s
+
+
+def _shifted(e: "Event", o) -> "Event":
+    """The event moved later by ``o`` cycles."""
+    w, p = e.whole, e.part
+    return Event(None if w is None else _span(w.begin + o, w.end + o), _span(p.begin + o, p.end + o), e.value, e.context)
 
 
 class Event:
@@ -1918,8 +1938,11 @@ def slowcat(*pats) -> Pattern:
             cyc = math.floor(a.begin)
             i = cyc % n
             offset = cyc - (cyc - i) // n
-            for e in pats[i].query(Span(a.begin - offset, a.end - offset)):
-                out.append(e.with_span(lambda s, o=offset: s.with_time(lambda t: t + o)))
+            events = pats[i].query(_span(a.begin - offset, a.end - offset))
+            if offset:
+                out.extend(_shifted(e, offset) for e in events)
+            else:
+                out.extend(events)
         return out
 
     return Pattern(query)

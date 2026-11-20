@@ -6,11 +6,36 @@ from .mini import MiniError, mini
 from .controls import (CONTROL_NAMES, SCALES, as_params, controls, midi_to_freq, note_to_midi,
                        scale_degree)
 from .more import perlin, randcat, run, wchoose
-from .audio import set_soundfont as soundfont
 from .scheduler import Clock, ListSink, PrintSink, Scheduler, SchedEvent
 from .osc import SuperDirtSink
 from .midi import load_midi
 from .samples import samples
+
+def soundfont(path, normalize=True, quiet: bool = False, stereo: bool = True):
+    """Use a General MIDI soundfont for the ``gm_*`` sounds (see :func:`pytidal.audio.set_soundfont`).
+
+    The audio engine (and numpy) is loaded on the first call, so ``import pytidal`` stays quick for pattern work.
+
+    Parameters
+    ----------
+    path : str, path-like or None
+        The ``.sf2`` or ``.sf3`` file; ``None`` goes back to the built-in synthesis.
+    normalize : bool or str, default True
+        Balance the loudness of the instruments (see :func:`pytidal.audio.set_soundfont`).
+    quiet : bool, default False
+        Do not print the font's name.
+    stereo : bool, default True
+        Keep the stereo image of stereo-sampled instruments.
+
+    Returns
+    -------
+    SoundFont or None
+        The loaded font.
+    """
+    from .audio import set_soundfont
+
+    return set_soundfont(path, normalize=normalize, quiet=quiet, stereo=stereo)
+
 
 # Top-level control constructors: s("bd sn"), n("0 1"), note("c3 e3"), gain(.8), ...
 globals().update(controls)

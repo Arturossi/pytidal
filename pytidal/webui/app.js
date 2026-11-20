@@ -1117,6 +1117,8 @@ $("tracks").addEventListener("click", async (e) => {
 
 function applyState(st) {
   S.st = st; S.recv = performance.now();
+  S.stKey = JSON.stringify([st.version, st.paused, st.pos, st.cps, st.loop, st.loop_start, st.length, st.sections, st.quiet,
+                            st.tracks.map((t) => [t.name, t.audible])]);
   $("btn-play").innerHTML = st.paused ? "&#9654;" : "&#10074;&#10074;";
   $("btn-play").classList.toggle("playing", !st.paused);
   $("btn-hush").classList.toggle("on", !!st.quiet); $("btn-hush").textContent = st.quiet ? "Silenced" : "Hush";
@@ -1129,6 +1131,12 @@ function applyState(st) {
 
 /* ------------------------------------------------------------------------------------------------------ timeline */
 const tl = $("tl"), tlc = tl.getContext("2d");
+/* Drawing only when something changed: each canvas remembers a key of what it last showed (size, state, view, selection,
+   the playhead while playing) and skips the frame when the key is the same, so a paused page uses next to no CPU. */
+let cssCache = null, cssStamp = 0, tlKey = "", rollKey = "", meterKey = null;
+S.draws = { timeline: 0, roll: 0, meters: 0, frames: 0 };            // how often each canvas really painted (see PYTIDAL_DEBUG)
+function cssv() { return cssCache || (cssCache = getComputedStyle(document.documentElement)); }   // a live object: values follow the theme
+try { matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { cssStamp++; }); } catch (e) { /* old browsers */ }
 function fitCanvas(c) {
   const r = c.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
   const w = Math.max(1, Math.round(r.width * dpr)), h = Math.max(1, Math.round(r.height * dpr));
@@ -1151,7 +1159,11 @@ function tlCycleAt(clientX) {
 }
 function drawTimeline() {
   const { w, h, ctx } = fitCanvas(tl); const st = S.st;
-  const css = getComputedStyle(document.documentElement);
+  const key = [w, h, devicePixelRatio, cssStamp, S.stKey, !st ? "" : st.paused ? st.pos : estPos().toFixed(3),
+               tlDrag ? tlDrag.cycle : "", tlRegion ? tlRegion.from + ":" + tlRegion.to : ""].join("|");
+  if (key === tlKey) return;
+  tlKey = key; S.draws.timeline++;
+  const css = cssv();
   ctx.clearRect(0, 0, w, h);
   ctx.fillStyle = css.getPropertyValue("--panel2"); ctx.fillRect(0, 0, w, h);
   if (!st) return;
@@ -1249,26 +1261,35 @@ function rollNeeded(pos) {
 async function fetchRoll(force) {
   const now = performance.now();
   const { lo, hi } = rollNeeded();
-  const have = R.data && R.version === (S.st ? S.st.version : -1) && lo >= R.from && hi <= R.to;
+  // the roll never starts before cycle 0, so a view that does (the start of a song) must not ask for it again and again
+  const have = R.data && R.version === (S.st ? S.st.version : -1) && Math.max(lo, 0) >= R.from && hi <= R.to;
   if (have && !force) return;
   if (R.fetching || now - R.lastFetch < 250) return;
   R.fetching = true; R.lastFetch = now;
   const span = Math.max(R.cycles * 3, 24), from = Math.max(0, lo - Math.floor(span / 4)), to = from + span;
   try {
     const data = await api(`/api/roll?from=${from}&to=${to}`);
-    R.data = data; R.from = from; R.to = to; R.version = S.st ? S.st.version : -1;
+    for (const n of data.notes) if (n.p != null) n.x = data.places[n.p];     // the places are sent once (see pack_places)
+    R.data = data; R.from = from; R.to = to; R.version = S.st ? S.st.version : -1; R.stamp = (R.stamp || 0) + 1;
   } catch (e) { /* ignore */ } finally { R.fetching = false; }
 }
 function drawRoll() {
   const { w, h, ctx } = fitCanvas(rc); const st = S.st;
-  const css = getComputedStyle(document.documentElement);
-  ctx.fillStyle = css.getPropertyValue("--panel"); ctx.fillRect(0, 0, w, h);
-  if (!st) return;
+  const css = cssv();
+  if (!st) { ctx.fillStyle = css.getPropertyValue("--panel"); ctx.fillRect(0, 0, w, h); rollKey = ""; return; }
   const pos = estPos();
   if (R._frozenLeft != null) R.left = R._frozenLeft;                  // a note is being dragged: keep the view still
   else if (R.follow) R.left = pos - R.cycles * 0.25;
   if (R.left < 0 && !R.follow) R.left = Math.max(R.left, -0.5);
   fetchRoll(false);
+  const msgOn = R.msg && performance.now() < R.msg.until;
+  const dragKey = R._drag ? [R._drag.kind, R._drag.moved, R._drag.steps, R._drag.dsemi, R._drag.gain, R._drag.note.a, R._drag.note.k].join(",") : "";
+  const key = [w, h, devicePixelRatio, cssStamp, S.stKey, R.data ? R.stamp : -1, R.left, R.cycles, st.paused ? "p" : pos,
+               R.sel ? `${R.sel.t}:${R.sel.a}:${R.sel.k}` : "", R.set.map((n) => `${n.t}:${n.a}:${n.k}`).join(","), dragKey,
+               msgOn ? R.msg.text : ""].join("|");
+  if (key === rollKey) return;                                          // nothing changed since the last frame
+  rollKey = key; S.draws.roll++;
+  ctx.fillStyle = css.getPropertyValue("--panel"); ctx.fillRect(0, 0, w, h);
   R._rects = [];
   const data = R.data, top = 22, plotW = w - LABEL_W, bottom = h;
   const x = (c) => LABEL_W + ((c - R.left) / R.cycles) * plotW;
@@ -1594,7 +1615,11 @@ $("roll-follow").onclick = () => { R.follow = !R.follow; $("roll-follow").classL
 
 /* ----------------------------------------------------------------------------------------------- meters, scope */
 function drawMeters() {
-  const a = S.audio; const css = getComputedStyle(document.documentElement);
+  const a = S.audio;
+  const key = a ? a : null, size = innerWidth + "x" + innerHeight + "|" + cssStamp;
+  if (meterKey && meterKey[0] === key && meterKey[1] === size) return;
+  meterKey = [key, size]; S.draws.meters++;
+  const css = cssv();
   let o = fitCanvas($("meter")), ctx = o.ctx;
   ctx.clearRect(0, 0, o.w, o.h);
   const peak = a ? Math.min(1, a.peak) : 0, hgt = o.h * peak;
@@ -1614,13 +1639,16 @@ function drawMeters() {
 
 /* ---------------------------------------------------------------------------------------------------- main loop */
 function frame() {
+  S.draws.frames++;
   drawTimeline(); drawRoll(); drawMeters();
   requestAnimationFrame(frame);
 }
 function connect() {
   const es = new EventSource("/api/events?t=" + encodeURIComponent(TOKEN));
   es.addEventListener("tick", (e) => {
-    const d = JSON.parse(e.data); S.audio = d.audio; S.activeRaw = d.active || [];
+    const d = JSON.parse(e.data);
+    const audio = JSON.stringify(d.audio);                     // the same numbers as last time (silence): keep the old object, so the meters skip
+    if (audio !== S.audioJson) { S.audio = d.audio; S.audioJson = audio; } S.activeRaw = d.active || [];
     applyState(d); updatePlaying(false); updateTrackMeters(d.levels); $("conn").classList.add("up");
   });
   es.onerror = () => { $("conn").classList.remove("up"); };

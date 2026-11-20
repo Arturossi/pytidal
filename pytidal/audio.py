@@ -28,7 +28,6 @@ Examples
 """
 from __future__ import annotations
 
-import concurrent.futures
 import functools
 import math
 import os
@@ -1267,6 +1266,8 @@ class Mixer:
         and the error is printed once per kind.
         """
         if self._pool is None:
+            import concurrent.futures                        # only needed once notes are made in the background
+
             self._pool = concurrent.futures.ThreadPoolExecutor(
                 max_workers=min(8, os.cpu_count() or 2), thread_name_prefix="pytidal-voice")
         epoch = self._epoch

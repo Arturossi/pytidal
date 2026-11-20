@@ -576,8 +576,12 @@ class IntegrationTests(unittest.TestCase):
 
     def test_the_top_level_function_is_available(self):
         import pytidal
-        self.assertIs(pytidal.soundfont, set_soundfont)
+        from unittest import mock
+
         self.assertIn("soundfont", pytidal.__all__)
+        with mock.patch("pytidal.audio.set_soundfont", return_value="font") as real:     # it hands everything to set_soundfont
+            self.assertEqual(pytidal.soundfont("x.sf2", normalize="instrument", quiet=True, stereo=False), "font")
+        real.assert_called_once_with("x.sf2", normalize="instrument", quiet=True, stereo=False)
 
 
 class StereoTests(unittest.TestCase):
