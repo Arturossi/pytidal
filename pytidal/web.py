@@ -826,7 +826,8 @@ class Gui:
         ----------
         body : dict
             ``{"cycles": how many cycles to record (1 to 8, default 2), "steps": grid steps per cycle (4 to 32, default 16),
-            "port": part of the name of the MIDI input (optional)}``.
+            "port": part of the name of the MIDI input (optional)}``; with ``{"check": true}`` it only checks that a keyboard is
+            there and returns ``{"ok": True, "inputs": [names]}``.
 
         Returns
         -------
@@ -850,8 +851,15 @@ class Gui:
         >>> gui.record({"cycles": 1, "steps": 4})["code"]
         'note("c4 ~ e4 ~")'
         """
-        from .midi import notes_to_mini, record_notes
+        from .midi import input_names, notes_to_mini, record_notes
 
+        if body.get("check"):                                    # only ask whether there is a keyboard (before a count-in)
+            if self.recorder is None:
+                try:
+                    return {"ok": True, "inputs": input_names()}
+                except RuntimeError as err:
+                    raise ValueError(str(err)) from err
+            return {"ok": True, "inputs": ["test keyboard"]}
         cycles = min(max(float(body.get("cycles", 2)), 1.0), 8.0)
         steps = min(max(int(body.get("steps", 16)), 4), 32)
         cps = self.sched.clock.cps

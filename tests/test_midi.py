@@ -281,6 +281,93 @@ class NotesToMiniTests(unittest.TestCase):
         self.assertTrue(self.mini_of([], cycles=2)["code"].endswith(".slow(2)"))
 
 
+class FakeKeyboard:
+    """A stand-in for the mido package: a keyboard that plays a script of (seconds after opening, kind, key, velocity)."""
+
+    def __init__(self, names, script):
+        import types
+
+        self.names, self.script = names, script
+        self.module = types.ModuleType("mido")
+        self.module.get_input_names = lambda: list(names)
+        self.opened = []
+        self.module.open_input = self.open_input
+
+    def open_input(self, name):
+        self.opened.append(name)
+        keyboard = self
+
+        class Port:
+            def __enter__(self):
+                import time
+
+                self.t0, self.todo = time.perf_counter(), sorted(keyboard.script)
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def iter_pending(self):
+                import time
+                from types import SimpleNamespace
+
+                now, due = time.perf_counter() - self.t0, []
+                while self.todo and self.todo[0][0] <= now:
+                    _, kind, key, velocity = self.todo.pop(0)
+                    due.append(SimpleNamespace(type=kind, note=key, velocity=velocity))
+                return due
+
+        return Port()
+
+
+class RecordNotesTests(unittest.TestCase):
+    def setUp(self):
+        self.saved = sys.modules.get("mido", "absent")
+
+    def tearDown(self):
+        if self.saved == "absent":
+            sys.modules.pop("mido", None)
+        else:
+            sys.modules["mido"] = self.saved
+
+    def test_what_is_played_comes_back_as_timed_notes_and_a_held_key_ends_with_the_take(self):
+        from pytidal.midi import record_notes
+
+        keyboard = FakeKeyboard(["Fake Piano"], [(0.02, "note_on", 60, 90), (0.12, "note_off", 60, 0),
+                                                 (0.17, "note_on", 64, 80), (0.20, "note_on", 67, 0)])      # note_on with velocity 0 ends a note
+        sys.modules["mido"] = keyboard.module
+        notes = record_notes(seconds=0.4)
+        self.assertEqual([n[2:] for n in notes], [(60, 90), (64, 80)])
+        self.assertAlmostEqual(notes[0][0], 0.02, delta=0.06)
+        self.assertAlmostEqual(notes[0][1], 0.10, delta=0.06)                           # played for a tenth of a second
+        self.assertGreater(notes[1][1], 0.15)                                           # key 64 was still held: it lasts to the end
+        self.assertEqual(keyboard.opened, ["Fake Piano"])
+
+    def test_the_input_can_be_chosen_by_part_of_its_name(self):
+        from pytidal.midi import record_notes
+
+        keyboard = FakeKeyboard(["Synth A", "Keystation 49", "Synth B"], [])
+        sys.modules["mido"] = keyboard.module
+        record_notes(port="station", seconds=0.01)
+        record_notes(seconds=0.01)
+        self.assertEqual(keyboard.opened, ["Keystation 49", "Synth A"])                 # a match, else the first
+
+    def test_a_missing_package_or_keyboard_raises_a_clear_error(self):
+        from pytidal.midi import input_names, record_notes
+
+        sys.modules["mido"] = None                                                      # makes "import mido" fail
+        for call in (input_names, lambda: record_notes(seconds=0.01)):
+            with self.assertRaises(RuntimeError) as cm:
+                call()
+            self.assertIn("mido package", str(cm.exception))
+        sys.modules["mido"] = FakeKeyboard([], []).module
+        with self.assertRaises(RuntimeError) as cm:
+            input_names()
+        self.assertIn("no MIDI input", str(cm.exception))
+        sys.modules["mido"] = FakeKeyboard(["Pad"], []).module
+        self.assertEqual(input_names(), ["Pad"])
+
+
 if __name__ == "__main__":
     unittest.main()
 

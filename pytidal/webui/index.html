@@ -30,6 +30,10 @@
     <button id="btn-hush" title="Silence everything at once; press again to bring it back (Ctrl+.)">Hush</button>
     <button id="btn-rec" title="Record from a MIDI keyboard: what you play is written into the code where the cursor is">Rec</button>
     <input id="rec-cycles" type="number" min="1" max="8" step="1" value="2" title="How many cycles (bars) to record" style="width:46px">
+    <select id="rec-steps" title="How finely the notes are snapped: steps per cycle (a cycle is a bar)">
+      <option value="8">1/8</option><option value="16" selected>1/16</option><option value="32">1/32</option>
+    </select>
+    <label class="live" title="Four clicks at the song's tempo before the recording starts"><input id="rec-count" type="checkbox" checked> count in</label>
     <button id="btn-open" title="Open a song file">Open</button>
     <input id="open-file" type="file" accept=".py,text/x-python,text/plain" hidden>
     <button id="btn-save" title="Save the file (Ctrl+S)">Save</button>

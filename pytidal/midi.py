@@ -820,6 +820,29 @@ def load_midi(source, loop: bool = True, grid=None) -> MidiSong:
     return MidiSong(tracks, cps, bars)
 
 
+def input_names() -> list:
+    """The MIDI inputs (keyboards) this computer offers.
+
+    Returns
+    -------
+    list of str
+        Their names, at least one.
+
+    Raises
+    ------
+    RuntimeError
+        If ``mido`` is not installed or no MIDI input is found; the message says which.
+    """
+    try:
+        import mido
+    except ImportError as err:
+        raise RuntimeError("reading a MIDI keyboard needs the mido package (pip install mido python-rtmidi)") from err
+    names = list(mido.get_input_names())
+    if not names:
+        raise RuntimeError("no MIDI input devices found")
+    return names
+
+
 def record_notes(port: str | None = None, seconds: float = 8.0) -> list:
     """Listen to a MIDI keyboard and return what was played.
 
@@ -839,14 +862,14 @@ def record_notes(port: str | None = None, seconds: float = 8.0) -> list:
     ------
     RuntimeError
         If ``mido`` is not installed or no MIDI input is found.
+
+    Notes
+    -----
+    A key still held when the time is up ends with the take, so the end of a phrase is not lost.
     """
-    try:
-        import mido
-    except ImportError as err:
-        raise RuntimeError("reading a MIDI keyboard needs the mido package (pip install mido python-rtmidi)") from err
-    names = mido.get_input_names()
-    if not names:
-        raise RuntimeError("no MIDI input devices found")
+    names = input_names()
+    import mido
+
     name = next((n for n in names if port and port.lower() in n.lower()), names[0])
     down, notes, t0 = {}, [], time.perf_counter()
     with mido.open_input(name) as inp:
@@ -859,5 +882,8 @@ def record_notes(port: str | None = None, seconds: float = 8.0) -> list:
                     start, vel = down.pop(msg.note)
                     notes.append((start, max(now - start, 0.02), msg.note, vel))
             time.sleep(0.002)
+    for key, (start, vel) in down.items():                  # a key still held when the time ran out ends with the take
+        notes.append((start, max(seconds - start, 0.02), key, vel))
+    notes.sort()
     return notes
 

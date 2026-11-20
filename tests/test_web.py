@@ -266,6 +266,32 @@ class StateAndTransportTests(Base):
         finally:
             srv.close()
 
+    def test_the_page_can_ask_whether_a_keyboard_is_there_before_a_count_in(self):
+        import sys
+
+        saved = sys.modules.get("mido", "absent")
+        srv = Server()
+        try:
+            sys.modules["mido"] = None                                                   # no mido package
+            status, r = srv.post("/api/record", {"check": True})
+            self.assertEqual(status, 400)
+            self.assertIn("mido package", r["error"]["message"])
+            self.assertNotIn("ValueError", r["error"]["message"])                        # a message for the user, not a class name
+            import types
+
+            fake = types.ModuleType("mido")
+            fake.get_input_names = lambda: ["Pad 1"]
+            sys.modules["mido"] = fake
+            self.assertEqual(srv.post("/api/record", {"check": True})[1], {"ok": True, "inputs": ["Pad 1"]})
+            srv.gui.recorder = lambda port, seconds: []
+            self.assertEqual(srv.post("/api/record", {"check": True})[1]["inputs"], ["test keyboard"])
+        finally:
+            srv.close()
+            if saved == "absent":
+                sys.modules.pop("mido", None)
+            else:
+                sys.modules["mido"] = saved
+
     def test_hush_clears_the_tracks(self):
         self.srv.sched.set("d1", s("bd"))
         st = self.srv.post("/api/transport", {"action": "hush"})[1]

@@ -883,11 +883,21 @@ $("btn-rec").onclick = async () => {
   const button = $("btn-rec");
   if (button.classList.contains("on")) return;
   const cycles = Math.min(8, Math.max(1, parseFloat($("rec-cycles").value) || 2));
-  button.classList.add("on"); button.textContent = "Recording...";
-  const seconds = S.st ? cycles / S.st.cps : cycles * 2;
-  log(`recording ${cycles} cycle${cycles === 1 ? "" : "s"} (${seconds.toFixed(1)} s): play your keyboard now`, "ok");
+  button.classList.add("on");
+  const cps = S.st ? S.st.cps : 0.5, seconds = cycles / cps, steps = parseInt($("rec-steps").value, 10) || 16;
   try {
-    const r = await api("/api/record", { cycles });
+    await api("/api/record", { check: true });                     // no keyboard or no mido: say so before the count-in
+    if ($("rec-count").checked) {                                  // four clicks, one per quarter note, then the take starts
+      const beat = 250 / cps;
+      for (let i = 4; i >= 1; i--) {
+        button.textContent = `Count ${i}`;
+        api("/api/audition", { s: "hh", gain: i === 4 ? 1 : 0.6, duration: 0.1 }).catch(() => { /* a silent click is fine */ });
+        await new Promise((resolve) => setTimeout(resolve, beat));
+      }
+    }
+    button.textContent = "Recording...";
+    log(`recording ${cycles} cycle${cycles === 1 ? "" : "s"} (${seconds.toFixed(1)} s): play your keyboard now`, "ok");
+    const r = await api("/api/record", { cycles, steps });
     if (!r.notes) { log("no notes were played, so nothing was written", "dim"); return; }
     insertText(r.code, ta.selectionStart, ta.selectionEnd);
     log(`recorded ${r.notes} note${r.notes === 1 ? "" : "s"}: ${r.code}`, "ok");
