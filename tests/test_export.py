@@ -262,6 +262,18 @@ class PageExportTests(unittest.TestCase):
             self.assertEqual(st["state"], "done", st)
             self.assertEqual(wav_frames(os.path.join(self.srv.dir, "demo", "demo.wav"))[0], frames, length)
 
+    def test_the_looped_stretch_can_be_exported(self):
+        self.assertIsNone(self.srv.call("GET", "/api/export_info")[1]["loop"])
+        status, refused = self.start(length={"kind": "loop"})
+        self.assertEqual(status, 400)                                                  # nothing is looped yet
+        self.assertIn("Shift+drag", refused["error"]["message"])
+        self.srv.sched.loop_region(1, 3.5, "now")
+        self.assertEqual(self.srv.call("GET", "/api/export_info")[1]["loop"], [1.0, 3.5])
+        st = self.srv.finish(self.start(length={"kind": "loop"}, midi=True, loop=True)[1]["job"])      # loop: no extra tail
+        self.assertEqual(st["state"], "done", st)
+        self.assertEqual(wav_frames(os.path.join(self.srv.dir, "demo", "demo.wav"))[0], int(2.5 * 22050))   # just that stretch
+        self.assertTrue(any("the loop" in line for line in st["log"]))
+
     def test_only_the_chosen_tracks_are_written(self):
         st = self.srv.finish(self.start(stems=True, tracks=["d2"])[1]["job"])
         self.assertEqual(sorted(f["path"] for f in st["files"]), ["demo.wav", "stems/d2.wav"])

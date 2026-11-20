@@ -1409,7 +1409,7 @@ afresh.
 ### Exporting from the page
 
 The **Export** tab does everything the command line renders, with the same code behind it: the whole song, one
-section, or a number of cycles; the **mix**, **one file per track** (stems), a **MIDI** file, a **piano roll**
+section, **the stretch you are looping** (Shift+drag on the timeline), or a number of cycles; the **mix**, **one file per track** (stems), a **MIDI** file, a **piano roll**
 picture, a **waveform** and a **spectrogram**; wav, flac, ogg or mp3 where the machine can write them; sample rate,
 32-bit float, a **seamless loop** (with the check for clicks at the seam and the loop points written into the files),
 and which tracks to include. The render runs in the background with a progress bar and a log, and each finished file

@@ -729,6 +729,7 @@ async function loadExport() {
     <fieldset><legend>How much</legend>
       <label><input type="radio" name="ex-len" value="song"${info.length ? " checked" : " disabled"}> Whole song (${total})</label>
       <label><input type="radio" name="ex-len" value="section"${secs.length ? "" : " disabled"}> One section <select id="ex-section">${secs.map((s) => `<option value="${esc(s[0])}">${sec(s)}</option>`).join("")}</select></label>
+      <label><input type="radio" name="ex-len" value="loop"${info.loop ? "" : " disabled"}> The looped stretch (${info.loop ? `cycles ${+info.loop[0].toFixed(2)} to ${+info.loop[1].toFixed(2)}` : "none: Shift+drag on the timeline to choose one"})</label>
       <label><input type="radio" name="ex-len" value="cycles"${info.length ? "" : " checked"}> This many cycles <input id="ex-cycles" type="number" min="0.25" max="1024" step="0.25" value="${info.length || 8}" style="width:80px"></label>
     </fieldset>
     <fieldset><legend>What to write</legend>

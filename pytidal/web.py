@@ -1226,11 +1226,12 @@ class Gui:
         Returns
         -------
         dict
-            The tracks, the song ``length``, the ``sections``, the available ``formats``, the output ``folder``, ``cps``, a suggested
-            ``name`` and whether an export is ``busy``.
+            The tracks, the song ``length``, the ``sections``, the stretch being looped (``loop``, ``[start, end]`` or ``None``),
+            the available ``formats``, the output ``folder``, ``cps``, a suggested ``name`` and whether an export is ``busy``.
         """
         s = self.sched
-        return {"tracks": sorted(s.patterns, key=lambda n: (len(n), n)), "length": None if not s.length else float(s.length),
+        return {"loop": None if s._loop is None else [float(s._loop[0]), float(s._loop[1])],
+                "tracks": sorted(s.patterns, key=lambda n: (len(n), n)), "length": None if not s.length else float(s.length),
                 "sections": [[n, float(a), None if b is None else float(b)] for n, a, b in s._sections()],
                 "formats": export_formats(), "folder": str(self.export_dir), "cps": s.clock.cps,
                 "name": Path(self.path).stem if self.path else "song",
@@ -1242,7 +1243,8 @@ class Gui:
         Parameters
         ----------
         options : dict
-            ``name``, ``tracks``, ``length`` (``{"kind": "song" | "section" | "cycles", ...}``), ``mix``, ``mix_format``,
+            ``name``, ``tracks``, ``length`` (``{"kind": "song" | "section" | "loop" | "cycles", ...}``; ``loop`` is the
+            stretch set on the timeline), ``mix``, ``mix_format``,
             ``stems``, ``stems_format``, ``midi``, ``roll`` (``"png"`` or ``"txt"``), ``waveform``, ``spectrogram``, ``loop``,
             ``check_loop``, ``loop_tags``, ``float``, ``quality`` and ``samplerate``; see :func:`pytidal.export.export_song`.
 
@@ -1284,6 +1286,10 @@ class Gui:
         elif kind == "section":
             label = str(length.get("section", ""))
             begin, cycles = section_span(s._sections(), label, None, list(s.marks))
+        elif kind == "loop":
+            if s._loop is None:
+                raise ValueError("there is no looped stretch: Shift+drag on the timeline to choose one")
+            begin, cycles, label = s._loop[0], s._loop[1] - s._loop[0], "the loop"
         elif kind == "cycles":
             cycles = Fraction(float(length.get("cycles", 0))).limit_denominator(1000)
             if not 0 < cycles <= 1024:
