@@ -643,6 +643,68 @@ def notes_to_pattern(notes, cycles: float, cps: float = 0.5, grid=None) -> Patte
     return _pattern_from_placed(placed, cycles)
 
 
+def notes_to_mini(notes, cycles: float = 1, cps: float = 0.5, steps: int = 16) -> dict:
+    """Write played notes as a line of code: ``note("c3 e3@2 ~ [c3,e3,g3]").slow(2)``.
+
+    The notes are snapped to a grid of ``steps`` steps per cycle. A note lasts until it ends or the next one starts, a gap is a
+    rest (``~``), several notes that start together are a chord (``[c3,e3,g3]``), and a step that lasts longer than one is
+    written with a weight (``c3@3``), so the rhythm and the lengths of what was played are kept.
+
+    Parameters
+    ----------
+    notes : iterable of tuple
+        ``(start seconds, length seconds, key, velocity)`` as :func:`record_notes` gives them, with times counted from the start
+        of the take.
+    cycles : float, default 1
+        How many cycles the take is to fill; notes that start after that are left out.
+    cps : float, default 0.5
+        The tempo, to turn seconds into cycles.
+    steps : int, default 16
+        The grid: steps per cycle (16 is sixteenth notes of a 4/4 bar).
+
+    Returns
+    -------
+    dict
+        ``{"code": 'note("...")' (with ``.slow(n)`` when there are several cycles), "mini": the string, "notes": how many notes
+        were written, "steps": the number of steps}``. ``notes`` is 0 and the string is ``"~"`` when nothing was played.
+
+    Examples
+    --------
+    >>> from pytidal.midi import notes_to_mini
+    >>> played = [(0.0, 0.2, 48, 90), (0.5, 0.2, 52, 90), (1.0, 0.5, 55, 90), (1.0, 0.5, 60, 90)]
+    >>> notes_to_mini(played, cycles=2, cps=1.0, steps=8)["code"]
+    'note("c3@2 ~@2 e3@2 ~@2 [g3,c4]@4 ~@4").slow(2)'
+    """
+    from .rolledit import key_name
+
+    steps = max(int(steps), 1)
+    cycles = float(cycles)
+    total = max(int(round(cycles * steps)), 1)
+    onsets: dict = {}                                   # step -> {key: end step}
+    for start, length, key, _velocity in notes:
+        a = int(round(float(start) * cps * steps))
+        b = int(round((float(start) + float(length)) * cps * steps))
+        if 0 <= a < total:
+            onsets.setdefault(a, {})[int(key)] = max(b, a + 1)
+    order = sorted(onsets)
+    tokens, pos = [], 0
+    for index, a in enumerate(order):
+        nxt = order[index + 1] if index + 1 < len(order) else total
+        if a > pos:                                     # a rest before this note
+            tokens.append("~" if a - pos == 1 else f"~@{a - pos}")
+        length = max(1, min(max(onsets[a].values()), nxt) - a)
+        keys = sorted(onsets[a])
+        name = key_name(keys[0]) if len(keys) == 1 else "[" + ",".join(key_name(k) for k in keys) + "]"
+        tokens.append(name if length == 1 else f"{name}@{length}")
+        pos = a + length
+    if pos < total or not tokens:                       # silence to the end of the take
+        gap = total - pos
+        tokens.append("~" if gap == 1 else f"~@{gap}")
+    text = " ".join(tokens)
+    slow = f".slow({cycles:g})" if cycles != 1 else ""
+    return {"code": f'note("{text}"){slow}', "mini": text, "notes": sum(len(v) for v in onsets.values()), "steps": total}
+
+
 # ---- reading a MIDI file as patterns -----------------------------------------------------------------------------
 class MidiSong:
     """A MIDI file read into patterns.

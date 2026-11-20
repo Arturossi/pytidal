@@ -243,6 +243,44 @@ class DeviceTests(unittest.TestCase):
         self.assertTrue(all(isinstance(n, str) for n in names))
 
 
+class NotesToMiniTests(unittest.TestCase):
+    def mini_of(self, notes, **kw):
+        from pytidal.midi import notes_to_mini
+
+        return notes_to_mini(notes, **kw)
+
+    def test_a_played_phrase_becomes_code_that_plays_the_same_rhythm(self):
+        from pytidal import mini
+
+        played = [(0.0, 0.2, 48, 90), (0.5, 0.2, 52, 90), (1.0, 0.5, 55, 90), (1.0, 0.5, 60, 90)]
+        r = self.mini_of(played, cycles=2, cps=1.0, steps=8)
+        self.assertEqual(r["code"], 'note("c3@2 ~@2 e3@2 ~@2 [g3,c4]@4 ~@4").slow(2)')
+        self.assertEqual((r["notes"], r["steps"]), (4, 16))
+        events = sorted((float(e.whole.begin), float(e.whole.end), e.value) for e in mini(r["mini"]).first_cycle())
+        self.assertEqual([(a, v) for a, _, v in events], [(0.0, "c3"), (0.25, "e3"), (0.5, "c4"), (0.5, "g3")])   # the string's own cycle
+        self.assertEqual(max(b for _, b, _ in events), 0.75)                                                     # the chord lasts four steps of 16
+
+    def test_notes_are_snapped_and_a_note_lasts_until_the_next_one(self):
+        r = self.mini_of([(0.02, 0.9, 60, 80), (0.52, 0.1, 62, 80)], cycles=1, cps=1.0, steps=4)
+        self.assertEqual(r["mini"], "c4@2 d4 ~")                       # held to the next note; a short note is one step; silence after
+
+    def test_nothing_played_is_a_rest_and_late_notes_are_left_out(self):
+        self.assertEqual(self.mini_of([], cycles=1)["code"], 'note("~@16")')
+        self.assertEqual(self.mini_of([], cycles=1)["notes"], 0)
+        late = self.mini_of([(0.0, 0.1, 60, 80), (5.0, 0.1, 62, 80)], cycles=1, cps=1.0, steps=4)
+        self.assertEqual((late["mini"], late["notes"]), ("c4 ~@3", 1))
+
+    def test_several_cycles_are_slowed_to_fit_and_the_string_always_adds_up(self):
+        for cycles in (1, 2, 3.5):
+            r = self.mini_of([(0.0, 0.3, 60, 80), (0.9, 0.2, 64, 80), (2.5, 1.0, 67, 80)], cycles=cycles, cps=1.0, steps=8)
+            weight = 0
+            for token in r["mini"].split():
+                weight += int(token.split("@")[1]) if "@" in token else 1
+            self.assertEqual(weight, r["steps"], r["mini"])                                      # no steps lost or invented
+        self.assertTrue(self.mini_of([], cycles=1)["code"].endswith('")'))                       # one cycle: no .slow
+        self.assertTrue(self.mini_of([], cycles=2)["code"].endswith(".slow(2)"))
+
+
 if __name__ == "__main__":
     unittest.main()
 

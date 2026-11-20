@@ -424,6 +424,8 @@ class Gui:
         self.startup = (None, "")                           # (run id, text) of the file run when the page opened
         self.volume = 1.0                                   # the volume knob and the faders, as set from the page
         self.track_volume: dict = {}
+        self.recorder = None                                # (port, seconds) -> notes; midi.record_notes unless a test sets one
+        self._record_lock = threading.Lock()
         self.mix_delay = 0.4                                # seconds after the last change before the settings are written
         self._mix_timer = None
         self._mix_lock = threading.Lock()
@@ -814,6 +816,58 @@ class Gui:
                 path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
         except OSError:
             pass                                                         # an unwritable folder must not stop the music
+
+    def record(self, body: dict) -> dict:
+        """Listen to a MIDI keyboard for a few cycles and write what was played as a line of code.
+
+        Blocks for as long as the take lasts (``cycles`` at the song's tempo); the page shows that it is recording meanwhile.
+
+        Parameters
+        ----------
+        body : dict
+            ``{"cycles": how many cycles to record (1 to 8, default 2), "steps": grid steps per cycle (4 to 32, default 16),
+            "port": part of the name of the MIDI input (optional)}``.
+
+        Returns
+        -------
+        dict
+            What :func:`pytidal.midi.notes_to_mini` returns (``code``, ``mini``, ``notes``, ``steps``) plus ``seconds``, how long
+            the take was.
+
+        Raises
+        ------
+        ValueError
+            If a recording is already running, ``mido`` is missing or there is no MIDI input.
+
+        Examples
+        --------
+        >>> from pytidal import ListSink, Scheduler
+        >>> from pytidal.repl import build_namespace
+        >>> from pytidal.web import Gui
+        >>> sched = Scheduler(ListSink(), cps=1.0)
+        >>> gui = Gui(sched, build_namespace(sched), port=0)
+        >>> gui.recorder = lambda port, seconds: [(0.0, 0.2, 60, 90), (0.5, 0.2, 64, 90)]      # a keyboard that plays two notes
+        >>> gui.record({"cycles": 1, "steps": 4})["code"]
+        'note("c4 ~ e4 ~")'
+        """
+        from .midi import notes_to_mini, record_notes
+
+        cycles = min(max(float(body.get("cycles", 2)), 1.0), 8.0)
+        steps = min(max(int(body.get("steps", 16)), 4), 32)
+        cps = self.sched.clock.cps
+        seconds = cycles / cps
+        if not self._record_lock.acquire(blocking=False):
+            raise ValueError("a recording is already running")
+        try:
+            try:
+                notes = (self.recorder or record_notes)(port=body.get("port") or None, seconds=seconds)
+            except RuntimeError as err:                        # no mido, or no keyboard: say so, it is not a crash
+                raise ValueError(str(err)) from err
+        finally:
+            self._record_lock.release()
+        result = notes_to_mini(notes, cycles=cycles, cps=cps, steps=steps)
+        result["seconds"] = round(seconds, 2)
+        return result
 
     def preview_mini(self, text: str, cycles: int = 1) -> dict:
         """What a mini-notation string plays, for the strip under the editor while you type it.
@@ -1793,6 +1847,8 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                 return self._json(g.set_volume(body.get("track"), body["value"]))
             if route == "/api/audition":
                 return self._json(g.audition(body))
+            if route == "/api/record":
+                return self._json(g.record(body))
             if route == "/api/mini":
                 return self._json(g.preview_mini(body.get("text", ""), body.get("cycles", 1)))
             if route == "/api/cps":
@@ -1813,7 +1869,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             return
         except (KeyError, ValueError, TypeError) as err:
-            if type(err).__name__ == "EditError":                # a reason for the user, not a crash: no class name
+            if type(err).__name__ in ("EditError", "ValueError"):  # a reason for the user, not a crash: no class name
                 return self._fail(400, str(err))
             return self._fail(400, f"{type(err).__name__}: {err}")
         except Exception as err:                        # noqa: BLE001

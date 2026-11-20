@@ -796,6 +796,7 @@ $("panel-keys").innerHTML = `<table class="keys-table">
 <tr><td><kbd>Ctrl</kbd>+<kbd>Enter</kbd></td><td>run the block under the cursor (blocks are separated by blank lines), or the selection</td></tr>
 <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd></td><td>run the whole file</td></tr>
 <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd></td><td>outside the editor: undo / redo the last volume, fader, mute, solo, tempo or loop change (in the editor they undo and redo text)</td></tr>
+<tr><td><b>Rec</b> button</td><td>record a MIDI keyboard for the number of cycles next to it; what you played is written at the cursor as <code>note("...")</code> (needs the <code>mido</code> package)</td></tr>
 <tr><td><kbd>Ctrl</kbd>+<kbd>.</kbd></td><td>hush: silence everything at once; press again to hear it (nothing is cleared, the song keeps running)</td></tr>
 <tr><td><kbd>Space</kbd></td><td>play / pause (when the cursor is not in the editor: press <kbd>Esc</kbd> to leave it, or click the roll)</td></tr>
 <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd></td><td>play / pause from inside the editor</td></tr>
@@ -876,6 +877,23 @@ $("btn-run-block").onclick = runBlock;
 $("btn-run-all").onclick = runAll;
 $("btn-hush").onclick = doHush;
 $("btn-save").onclick = saveFile;
+
+/* Record: play a MIDI keyboard for a few cycles; what was played is written at the cursor as note("...") (see midi.notes_to_mini) */
+$("btn-rec").onclick = async () => {
+  const button = $("btn-rec");
+  if (button.classList.contains("on")) return;
+  const cycles = Math.min(8, Math.max(1, parseFloat($("rec-cycles").value) || 2));
+  button.classList.add("on"); button.textContent = "Recording...";
+  const seconds = S.st ? cycles / S.st.cps : cycles * 2;
+  log(`recording ${cycles} cycle${cycles === 1 ? "" : "s"} (${seconds.toFixed(1)} s): play your keyboard now`, "ok");
+  try {
+    const r = await api("/api/record", { cycles });
+    if (!r.notes) { log("no notes were played, so nothing was written", "dim"); return; }
+    insertText(r.code, ta.selectionStart, ta.selectionEnd);
+    log(`recorded ${r.notes} note${r.notes === 1 ? "" : "s"}: ${r.code}`, "ok");
+  } catch (e) { log("could not record: " + e.message, "error"); }
+  finally { button.classList.remove("on"); button.textContent = "Rec"; }
+};
 
 /* open a song: the files of the song's folder, or any .py file from this computer */
 function loadIntoEditor(text, name) {

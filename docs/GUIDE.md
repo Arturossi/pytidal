@@ -1228,6 +1228,20 @@ phrase = notes_to_pattern([(0.0, 0.4, 60, 100), (0.5, 0.4, 64, 90), (1.0, 0.8, 6
 phrase.s("gm_piano").rev().off(0.25, lambda p: p.add(note(12)))
 ```
 
+**Into the code, from the browser.** The **Rec** button at the top of the browser view does this for you: put the cursor
+where the phrase should go, press **Rec**, and play for the number of cycles in the box next to it (two by default, at the
+song's tempo). The notes are written at the cursor as a line of code you can read and change, for example
+
+```python
+# no-run
+note("c3@2 ~@2 e3@2 ~@2 [g3,c4]@4 ~@4").slow(2)
+```
+
+The notes are snapped to sixteenths of a cycle. A note lasts until it ends or the next one starts (`@2` is a step twice as
+long), a gap is a rest `~`, notes that start together are a chord in brackets, and several cycles are fitted with `.slow(n)`.
+In Python the same conversion is `pytidal.midi.notes_to_mini(played, cycles, cps, steps=16)`. Recording needs the `mido`
+package (`pip install mido python-rtmidi`) and a keyboard; without them the button says so and nothing is written.
+
 ---
 
 ## 13. Seeing the music

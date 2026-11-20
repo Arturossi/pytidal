@@ -220,6 +220,52 @@ class StateAndTransportTests(Base):
         finally:
             srv.close()
 
+    def test_a_keyboard_take_is_written_as_code(self):
+        srv = Server()
+        try:
+            asked = []
+            srv.gui.recorder = lambda port, seconds: asked.append((port, seconds)) or [(0.0, 0.2, 60, 90), (1.0, 0.4, 64, 90)]
+            r = srv.post("/api/record", {"cycles": 1, "steps": 4, "port": "loop"})[1]
+            self.assertEqual(asked, [("loop", 2.0)])                                      # one cycle at 0.5 cps is two seconds
+            self.assertEqual((r["code"], r["notes"], r["seconds"]), ('note("c4 ~ e4 ~")', 2, 2.0))
+            self.assertEqual(srv.post("/api/record", {"cycles": 99})[1]["seconds"], 16.0)  # limited to 8 cycles
+            self.assertEqual(srv.sched.patterns, {})                                      # nothing is put into the song
+        finally:
+            srv.close()
+
+    def test_a_missing_keyboard_is_a_message_not_a_crash_and_only_one_take_at_a_time(self):
+        import threading
+
+        srv = Server()
+        try:
+            def no_keyboard(port, seconds):
+                raise RuntimeError("no MIDI input devices found")
+
+            srv.gui.recorder = no_keyboard
+            status, r = srv.post("/api/record", {})
+            self.assertEqual(status, 400)
+            self.assertIn("no MIDI input", r["error"]["message"])
+            release, started = threading.Event(), threading.Event()
+
+            def slow(port, seconds):
+                started.set()
+                release.wait(5)
+                return []
+
+            srv.gui.recorder = slow
+            first = threading.Thread(target=lambda: srv.post("/api/record", {}))
+            first.start()
+            self.assertTrue(started.wait(5))
+            status, r = srv.post("/api/record", {})
+            self.assertEqual(status, 400)
+            self.assertIn("already running", r["error"]["message"])
+            release.set()
+            first.join(5)
+            srv.gui.recorder = lambda port, seconds: []
+            self.assertEqual(srv.post("/api/record", {})[1]["notes"], 0)                   # and it can record again
+        finally:
+            srv.close()
+
     def test_hush_clears_the_tracks(self):
         self.srv.sched.set("d1", s("bd"))
         st = self.srv.post("/api/transport", {"action": "hush"})[1]
@@ -603,6 +649,8 @@ class StaticAssetTests(unittest.TestCase):
         self.assertIn("/api/audition", script)
         self.assertIn('id="mini-preview"', self.read("index.html"))                             # the strip under the editor
         self.assertIn("/api/mini", script)
+        self.assertIn('id="btn-rec"', self.read("index.html"))                                  # recording from a keyboard
+        self.assertIn("/api/record", script)
 
     def test_every_element_the_script_looks_up_exists_in_the_page(self):
         import re
