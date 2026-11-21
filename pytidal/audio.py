@@ -795,6 +795,40 @@ _ALLPASS = (556, 441, 341, 225)
 _REVERB_NORM = 0.045  # white noise in -> same RMS out (measured), so room(1) is ~ as loud as dry
 
 
+def _run_line(line: list, signal: np.ndarray, feedback: float) -> np.ndarray:
+    """Run a whole block through one delay line: :func:`_ring_swap` in pieces no longer than the line itself.
+
+    A delay line only depends on its own input, so each stage of the reverb can take the entire block before the next stage
+    starts; that is the same arithmetic as going through all the stages chunk by chunk, with far fewer (and larger) numpy calls.
+    """
+    n, size = len(signal), len(line[0])
+    if n <= size:
+        return _ring_swap(line, signal, feedback)
+    return np.concatenate([_ring_swap(line, signal[i:i + size], feedback) for i in range(0, n, size)])
+
+
+def _ring_swap(line: list, seg: np.ndarray, feedback: float) -> np.ndarray:
+    """Read ``len(seg)`` samples from a delay line and write ``seg + feedback * what was read`` in their place.
+
+    ``line`` is ``[buffer, pointer]``; the pointer moves on. The buffer is used as a ring in one or two contiguous slices,
+    which is several times quicker than indexing it with a modulo. Returns what was read (the delayed signal).
+    """
+    buf, ptr = line
+    n, m = len(buf), len(seg)
+    end = ptr + m
+    if end <= n:
+        out = buf[ptr:end].copy()
+        buf[ptr:end] = seg + feedback * out
+    else:                                              # the block wraps round the end of the line
+        out = np.concatenate((buf[ptr:], buf[:end - n]))
+        new = seg + feedback * out
+        k = n - ptr
+        buf[ptr:] = new[:k]
+        buf[:end - n] = new[k:]
+    line[1] = end % n
+    return out
+
+
 class _Reverb:
     """Freeverb-style stereo reverb that works block by block with numpy (mono in, stereo out)."""
 
@@ -804,8 +838,6 @@ class _Reverb:
         self.sr = sr
         self.damp = min(max(damp, 0.0), 1.0)
         self._lp = np.zeros(2)          # state of the damping filter
-        self.chunk = max(16, int(min(_ALLPASS) * k))
-        self._ar = np.arange(self.chunk)
         self._combs = [[[np.zeros(int((d + ch * 23) * k)), 0] for d in _COMB] for ch in (0, 1)]
         self._allp = [[[np.zeros(int((d + ch * 23) * k)), 0] for d in _ALLPASS] for ch in (0, 1)]
         self._last = np.zeros(2)
@@ -814,26 +846,13 @@ class _Reverb:
     def process(self, x: np.ndarray) -> np.ndarray:
         n = len(x)
         out = np.empty((n, 2))
-        for i in range(0, n, self.chunk):
-            seg = x[i:i + self.chunk]
-            m = len(seg)
-            for ch in (0, 1):
-                acc = np.zeros(m)
-                for c in self._combs[ch]:
-                    buf, ptr = c
-                    idx = (ptr + self._ar[:m]) % len(buf)
-                    o = buf[idx]
-                    buf[idx] = seg + self.g * o
-                    c[1] = (ptr + m) % len(buf)
-                    acc += o
-                for a in self._allp[ch]:
-                    buf, ptr = a
-                    idx = (ptr + self._ar[:m]) % len(buf)
-                    o = buf[idx]
-                    buf[idx] = acc + 0.5 * o
-                    a[1] = (ptr + m) % len(buf)
-                    acc = -acc + o
-                out[i:i + m, ch] = acc
+        for ch in (0, 1):
+            acc = np.zeros(n)
+            for c in self._combs[ch]:
+                acc += _run_line(c, x, self.g)
+            for a in self._allp[ch]:
+                acc = -acc + _run_line(a, acc, 0.5)
+            out[:, ch] = acc
         out *= _REVERB_NORM
         smooth = out.copy()  # tiny low-pass: keeps the tail from sounding metallic
         smooth[1:] = 0.5 * (out[1:] + out[:-1])
