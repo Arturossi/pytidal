@@ -1204,6 +1204,14 @@ On Windows this uses the built-in multimedia API, so "Microsoft GS Wavetable Syn
 installed, and virtual cables such as loopMIDI reach other programs. Drums go to channel 10, instruments get a
 program change when they first play. `hush()` sends all-notes-off on every channel.
 
+**MIDI clock.** Add `--midi-clock` and pytidal also sends the clock (24 pulses per beat, so 96 per cycle) with Start, Stop and
+Song Position messages, so a drum machine or another program follows the tempo. Pausing sends Stop; resuming or jumping
+sends the new position and Continue. The pulses follow the song, so tempo changes carry over.
+
+```bash
+python -m pytidal song.py --watch --sink midi --midi-clock
+```
+
 ```python
 # no-run
 from pytidal.midi import output_names
@@ -1558,7 +1566,6 @@ the built-in synth ignores: `unit`, `begin`, `end`, `cut`, `squiz`, `accelerate`
 | `.lpf(800)` | `.lpf(800)` or `.cutoff(800)` |
 | `.pianoroll()`, `.scope()` | not available |
 | `samples(...)` and sample banks | not built in (SuperDirt output has them; soundfonts give instruments) |
-| MIDI clock | not ported |
 
 Strudel's `rand` algorithm is followed but not compared value-by-value with Strudel's output, so random
 patterns will not match theirs exactly.

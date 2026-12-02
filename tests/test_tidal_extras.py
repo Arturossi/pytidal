@@ -119,3 +119,58 @@ class NrpnTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MidiClockTests(unittest.TestCase):
+    def run_song(self, cps=1.0, seconds=1.0, clock=True, steps=None):
+        from pytidal.scheduler import Clock, Scheduler
+        now = {"t": 1000.0}
+        port = FakePort()
+        sink = MidiSink(output=port, now=lambda: now["t"], clock=clock)
+        sched = Scheduler(sink, clock=Clock(cps, now=lambda: now["t"]), lookahead=seconds)
+        sched.set("d1", note("c4"))
+        sched.tick(now["t"])
+        return now, port, sink, sched
+
+    def flush(self, now, port, sink, until):
+        now["t"] = until
+        end = time.time() + 2
+        while sink._queue and time.time() < end and sink._queue[0][0] <= until:
+            time.sleep(0.005)
+        time.sleep(0.02)
+
+    def test_a_cycle_has_ninety_six_pulses_after_a_start(self):
+        now, port, sink, sched = self.run_song(cps=1.0, seconds=1.0)
+        self.flush(now, port, sink, 1002.0)
+        sent = list(port.sent)
+        sink.close()
+        self.assertEqual([m for m in sent if m[0] >= 0xF0][0], bytes([0xFA]))
+        self.assertEqual(sum(1 for m in sent if m == bytes([0xF8])), 96)
+
+    def test_clock_is_off_by_default(self):
+        now, port, sink, sched = self.run_song(clock=False)
+        self.flush(now, port, sink, 1002.0)
+        sent = list(port.sent)
+        sink.close()
+        self.assertFalse([m for m in sent if m[0] >= 0xF0])
+
+    def test_pause_sends_stop_and_resume_continues_at_the_song_position(self):
+        now, port, sink, sched = self.run_song(cps=1.0, seconds=0.5)
+        self.flush(now, port, sink, 1000.6)
+        sched.pause()
+        self.assertEqual(port.sent[-1], bytes([0xFC]))
+        sched.seek(2)                                             # held at cycle 2, which is 32 sixteenths
+        now["t"] = 1001.0
+        sched.resume()
+        sched.tick(now["t"])
+        self.flush(now, port, sink, 1002.0)
+        sent = list(port.sent)
+        sink.close()
+        self.assertIn(bytes([0xF2, 32, 0]), sent)
+        self.assertLess(sent.index(bytes([0xF2, 32, 0])), sent.index(bytes([0xFB])))
+
+    def test_close_stops_a_running_receiver(self):
+        now, port, sink, sched = self.run_song()
+        self.flush(now, port, sink, 1000.5)
+        sink.close()
+        self.assertIn(bytes([0xFC]), port.sent)

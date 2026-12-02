@@ -471,6 +471,9 @@ class Scheduler:
             stop = getattr(self.sink, "stop_all", None) or getattr(self.sink, "hush", None)
             if stop:
                 stop()                                # silence now: queued notes, notes being made, reverb and echo tails
+            halt = getattr(self.sink, "transport_stop", None)
+            if halt:
+                halt()                                # a MIDI sink with clock on tells the other gear to stop too
 
     def resume(self) -> None:
         """Carry on from the cycle where :meth:`pause` held the song."""
@@ -788,6 +791,8 @@ class Scheduler:
         with self._lock:
             items = list(self.patterns.items())
         sent = 0
+        if getattr(self.sink, "clock", False):
+            self._send_clock(segments)
         for a, b, offset in segments:
             span = Span(a + offset, b + offset)
             for name, pat in items:
@@ -817,6 +822,24 @@ class Scheduler:
                         except Exception:                      # noqa: BLE001 (a viewer must never stop the music)
                             pass
         return sent
+
+    def _send_clock(self, segments) -> None:
+        """Hand a sink that sends MIDI clock the pulses that fall in these stretches (96 to a cycle, on the song's own grid).
+
+        Pulses are counted in song cycles, so they stay in step across tempo changes and jumps; the first pulse after a
+        jump also sends the new song position.
+        """
+        per = getattr(self.sink, "CLOCK_PER_CYCLE", 96)
+        for index, (a, b, offset) in enumerate(segments):
+            lo, hi = a + offset, b + offset
+            k = -((-lo * per) // 1)                        # the first pulse at or after lo
+            if k >= hi * per:
+                continue
+            if index and hasattr(self.sink, "song_position"):
+                self.sink.song_position(self.clock.time_at(float(k / per - offset)), int(k))
+            while k < hi * per:
+                self.sink.clock_pulse(self.clock.time_at(float(k / per - offset)), int(k))
+                k += 1
 
     def start(self) -> None:
         """Start the background thread that calls :meth:`tick` every ``interval`` seconds."""

@@ -18,7 +18,7 @@ import time
 import traceback
 
 
-def make_sink(name: str, midi_port: str | None = None):
+def make_sink(name: str, midi_port: str | None = None, midi_clock: bool = False):
     """Make the output that notes are sent to.
 
     Parameters
@@ -28,6 +28,8 @@ def make_sink(name: str, midi_port: str | None = None):
         (PortAudio, falling back to PulseAudio), ``pulse`` through PulseAudio, ``midi`` to a MIDI port.
     midi_port : str, optional
         The MIDI port to open when ``name`` is ``midi``.
+    midi_clock : bool, default False
+        With ``midi``: also send MIDI clock, start, stop and song position.
 
     Returns
     -------
@@ -63,7 +65,7 @@ def make_sink(name: str, midi_port: str | None = None):
         from .midi import MidiSink
 
         try:
-            sink = MidiSink(midi_port)
+            sink = MidiSink(midi_port, clock=midi_clock)
         except RuntimeError as err:
             raise SystemExit(f"pytidal: {err}")
         print(f"[pytidal] MIDI output: {sink.out.name}")
@@ -183,6 +185,8 @@ def main(argv=None) -> int:
     ap.add_argument("--piano-roll", metavar="OUT", help="draw the notes: OUT.png is an image, OUT.txt a text piano roll")
     ap.add_argument("--waveform", metavar="OUT.png", help="draw the waveform of the rendered mix")
     ap.add_argument("--spectrogram", metavar="OUT.png", help="draw the spectrogram (frequencies over time) of the mix")
+    ap.add_argument("--midi-clock", action="store_true",
+                    help="with --sink midi: also send MIDI clock, start, stop and song position, so drum machines and other gear follow the tempo")
     ap.add_argument("--midi-port", metavar="NAME", help="with --sink midi: the MIDI output to play on (part of its name)")
     ap.add_argument("--cps", type=float, default=0.5, help="cycles per second (default 0.5)")
     ap.add_argument("--watch", action="store_true", help="re-run FILE every time it is saved")
@@ -279,7 +283,7 @@ def main(argv=None) -> int:
             raise SystemExit(f"pytidal: {err}")
         return 0
 
-    sched = Scheduler(make_sink(args.sink or ("audio" if args.gui else "print"), args.midi_port), cps=args.cps)
+    sched = Scheduler(make_sink(args.sink or ("audio" if args.gui else "print"), args.midi_port, args.midi_clock), cps=args.cps)
     ns = build_namespace(sched)
 
     def on_sigterm(*_):  # `kill` / closing the terminal: shut the sound sink down cleanly

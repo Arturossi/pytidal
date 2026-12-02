@@ -563,13 +563,20 @@ class MidiSink:
         Anything with ``write(bytes)`` and ``close()``; tests pass a fake. Overrides ``port``.
     now : callable, default time.perf_counter
         The clock; tests pass a fake.
+    clock : bool, default False
+        Also send MIDI clock (24 pulses per beat, 96 per cycle) with Start, Continue, Stop and Song Position, so gear that
+        follows MIDI clock keeps the song's tempo. The scheduler feeds it pulses on the song's own grid.
     """
 
     lookahead = 0.1
+    #: Pulses per cycle: a cycle is 4 beats and MIDI clock is 24 pulses per beat.
+    CLOCK_PER_CYCLE = 96
 
-    def __init__(self, port: str | None = None, output=None, now=time.perf_counter):
+    def __init__(self, port: str | None = None, output=None, now=time.perf_counter, clock: bool = False):
         self.out = output or (_WinMM(port) if sys.platform == "win32" else _Mido(port))
         self.now = now
+        self.clock = bool(clock)             # send MIDI clock (24 pulses per beat) with start, stop and song position
+        self._running = False                # whether a Start / Continue has been sent and not yet a Stop
         self.channels = _Channels()
         self.programs: dict = {}
         self._queue: list = []
@@ -636,10 +643,63 @@ class MidiSink:
             except Exception:                        # noqa: BLE001 (a vanished device must not kill the clock)
                 pass
 
-    def hush(self) -> None:
-        """Silence everything: drop what is queued and release every sounding note."""
+    def clock_pulse(self, when: float, pulse: int) -> None:
+        """Queue one MIDI clock pulse, starting or continuing the receiver first if it is stopped.
+
+        Parameters
+        ----------
+        when : float
+            The time of the pulse on this sink's clock.
+        pulse : int
+            Which pulse of the song it is, counted from the start (96 to a cycle). Pulse 0 sends *Start*; any other
+            first pulse sends *Song Position* and *Continue*, so a receiver follows a song resumed or jumped into.
+        """
         with self._lock:
-            self._queue.clear()
+            if not self._running:
+                if pulse == 0:
+                    self._push(when, bytes([0xFA]))
+                else:
+                    self._push(when - 0.0005, self._spp(pulse))
+                    self._push(when, bytes([0xFB]))
+                self._running = True
+            self._push(when, bytes([0xF8]))
+        self._wake.set()
+
+    def song_position(self, when: float, pulse: int) -> None:
+        """Queue a *Song Position Pointer* for a jump to this pulse (a receiver counts in sixteenth notes: 6 pulses).
+
+        Parameters
+        ----------
+        when : float
+            The time to send it, on this sink's clock.
+        pulse : int
+            The pulse of the song that the music jumps to; nothing is sent while the receiver is stopped.
+        """
+        with self._lock:
+            if self._running:
+                self._push(when, self._spp(pulse))
+        self._wake.set()
+
+    @staticmethod
+    def _spp(pulse: int) -> bytes:
+        sixteenths = min(max(int(pulse) // 6, 0), 16383)
+        return bytes([0xF2, sixteenths & 127, sixteenths >> 7])
+
+    def transport_stop(self) -> None:
+        """Send *Stop* now (when the song was started) and forget the clock pulses still queued."""
+        with self._lock:
+            self._queue[:] = [q for q in self._queue if q[2][0] not in (0xF8, 0xF2, 0xFA, 0xFB)]
+            was, self._running = self._running, False
+        if was:
+            try:
+                self.out.write(bytes([0xFC]))
+            except Exception:                                        # noqa: BLE001 (the device may be gone)
+                pass
+
+    def hush(self) -> None:
+        """Silence everything: drop what is queued (the clock keeps running) and release every sounding note."""
+        with self._lock:
+            self._queue[:] = [q for q in self._queue if q[2][0] in (0xF8, 0xF2, 0xFA, 0xFB)]
         for channel in range(16):
             try:
                 self.out.write(bytes([0xB0 | channel, 123, 0]))      # all notes off
@@ -650,6 +710,7 @@ class MidiSink:
 
     def close(self) -> None:
         """Silence everything, stop the playing thread and close the port."""
+        self.transport_stop()
         self.hush()
         self._stop.set()
         self._wake.set()

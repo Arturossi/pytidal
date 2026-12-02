@@ -76,7 +76,7 @@ Add as your songs need them. Each Strudel song you port will show the real gaps.
       pinkyupdown, thumbup, thumbupdown). Not done: a random mode.
 - [x] Your own samples, `slice`, `splice`, `bank`, `cut`, `begin`/`end`. Not done: `chop`, `loopAt`, `striate`,
       `unit("c")`, an `accelerate` glide, a sample library to download.
-- [x] `nrpn`, `stutWith`, `chooseCycles` (also `echoWith`). MIDI clock is still not done.
+- [x] `nrpn`, `stutWith`, `chooseCycles` (also `echoWith`). `--midi-clock` sends MIDI clock, start, stop and song position.
 
 ## Known limits already documented (see README)
 
