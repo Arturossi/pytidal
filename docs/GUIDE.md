@@ -1382,7 +1382,9 @@ python -m pytidal song.py --gui --play          # start playing at once
 ```
 
 The song is loaded and **waits at the start**: press play (or `Space`) when you want to hear it. Running code from
-the page (`Ctrl+Enter`, Run all) starts the music if it is waiting. The **Open** button lists the `.py` files in the
+the page (`Ctrl+Enter`, Run all) starts the music if it is waiting. The **New** button asks for a name and starts a new song
+from a small starter (it never overwrites a song). Closing the browser window does not stop the program, so the music
+pauses 5 seconds after the last window goes away (add `--keep-playing` to let it play on). The **Open** button lists the `.py` files in the
 song's folder (and the folders directly below it) and loads the one you click: the old song is silenced, the new one
 is run and waits, paused, at the start. **Browse this computer...** loads any `.py` file from anywhere into the
 editor; Run all plays it, and Save writes it as a new file next to the other songs (it never overwrites an existing

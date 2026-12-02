@@ -445,8 +445,14 @@ class Gui:
     """
 
     def __init__(self, sched, ns: dict, path: str | None = None, port: int = 8765, token: str | None = None,
-                 host: str = "127.0.0.1"):
+                 host: str = "127.0.0.1", idle_pause: float | None = 5.0):
         self.sched, self.ns = sched, ns
+        self.idle_pause = idle_pause                        # seconds after the last browser window closes before pausing
+        self.viewers = 0                                    # browser windows connected right now
+        self._seen_viewer = False                           # a window has been open at some point
+        self._left_at = None                                # when the last window went away
+        self._viewer_lock = threading.Lock()
+        self._watch_stop = threading.Event()
         self.path = os.fspath(path) if path else None
         self.token = token or secrets.token_urlsafe(12)
         self.host, self.port_wanted = host, port
@@ -536,10 +542,45 @@ class Gui:
         self.load_mix()
         self._thread = threading.Thread(target=self._httpd.serve_forever, name="pytidal-gui", daemon=True)
         self._thread.start()
+        self._watch_stop.clear()
+        if self.idle_pause is not None:
+            threading.Thread(target=self._watch_viewers, name="pytidal-gui-watch", daemon=True).start()
         return self.url
+
+    def viewer_change(self, delta: int) -> None:
+        """Note that a browser window connected (``+1``) or went away (``-1``).
+
+        Parameters
+        ----------
+        delta : int
+            ``1`` when a window opens its live connection, ``-1`` when it closes.
+        """
+        with self._viewer_lock:
+            self.viewers = max(self.viewers + delta, 0)
+            if delta > 0:
+                self._seen_viewer, self._left_at = True, None
+            elif self.viewers == 0:
+                self._left_at = time.monotonic()
+
+    def _watch_viewers(self) -> None:
+        """Pause the song a few seconds after the last browser window has been closed.
+
+        Closing the page does not stop the program, so without this the music would play on with nobody to stop it. Nothing
+        happens until a window has been open at least once (a server started with ``--no-browser`` keeps playing).
+        """
+        while not self._watch_stop.wait(0.25):
+            with self._viewer_lock:
+                gone = (self.viewers == 0 and self._seen_viewer and self._left_at is not None
+                        and time.monotonic() - self._left_at >= self.idle_pause)
+                if gone:
+                    self._left_at = None
+            if gone and not self.sched.paused:
+                self.sched.pause()
+                print("[pytidal] the browser window was closed: paused (open the link again and press play to carry on)")
 
     def stop(self) -> None:
         """Stop the server and detach it from the scheduler and the mixer."""
+        self._watch_stop.set()
         self.flush_mix()
         if self._httpd:
             self._httpd.shutdown()
@@ -1721,6 +1762,42 @@ class Gui:
         return {"ok": result.get("ok", False), "path": path.name, "text": text, "run_id": self.startup[0],
                 "ran_text": self.startup[1], "output": result.get("output", ""), "error": result.get("error")}
 
+    #: What a new song starts with.
+    NEW_SONG = (
+        "# A new song. Press play (Space), then change something and run the block (Ctrl+Enter).\n"
+        "setcps(120 / 60 / 4)   # 120 bpm: one cycle is one bar\n"
+        "\n"
+        "d1(s(\"bd ~ sn ~\"))\n"
+        "d2(note(\"c3 e3 g3 e3\").s(\"saw\").lpf(900).gain(.3))\n"
+    )
+
+    def new_song(self, name: str) -> dict:
+        """Start a new song: make the file, open it and let it wait, paused, at the start.
+
+        Parameters
+        ----------
+        name : str
+            The file name (letters, digits, spaces, ``-`` and ``_``; ``.py`` is added). It never overwrites a song.
+
+        Returns
+        -------
+        dict
+            The same as :meth:`open_song`, for the new file.
+
+        Raises
+        ------
+        ValueError
+            If the name is not valid or the file already exists.
+        """
+        name = str(name or "").strip()
+        if not re.fullmatch(r"[\w\- ]{1,60}(\.py)?", name):
+            raise ValueError("give the song a name: letters, digits, spaces, - and _")
+        target = self.song_dir() / (name if name.endswith(".py") else name + ".py")
+        if target.exists():
+            raise ValueError(f"{target.name} already exists: open it from the Open list, or pick another name")
+        target.write_text(self.NEW_SONG, encoding="utf-8")
+        return self.open_song(target.name)
+
     def save(self, text: str, name: str = "") -> str:
         """Write the editor's text to a file.
 
@@ -1874,6 +1951,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         g = self.owner
         last, last_sent = None, 0.0
+        g.viewer_change(1)
         try:
             while True:
                 payload = g.state()
@@ -1889,6 +1967,8 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                 time.sleep(0.066)
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
             return
+        finally:
+            g.viewer_change(-1)
 
     # ---- POST ----
     def do_POST(self):
@@ -1955,6 +2035,8 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                 return self._json(g.state())
             if route == "/api/save":
                 return self._json({"ok": True, "saved": g.save(str(body.get("text", "")), body.get("name", ""))})
+            if route == "/api/new":
+                return self._json(g.new_song(str(body.get("name", ""))))
             if route == "/api/open":
                 return self._json(g.open_song(str(body.get("name", ""))))
             return self._fail(404, "not found")

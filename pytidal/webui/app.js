@@ -944,6 +944,18 @@ async function openSong(name) {
     R.data = null; renderProblems();
   } catch (e) { log("could not open: " + e.message, "error"); }
 }
+$("btn-new").onclick = async () => {
+  if (S.dirty && !confirm("The code in the editor has changes that are not saved. Start a new song anyway?")) return;
+  const name = (prompt("Name of the new song (letters, digits, spaces, - and _):", "my song") || "").trim();
+  if (!name) return;
+  try {
+    const f = await api("/api/new", { name });
+    loadIntoEditor(f.text, f.path); S.localName = null;
+    if (f.run_id) S.runTexts[f.run_id] = f.ran_text;
+    S.runError = null; R.data = null; renderProblems();
+    log(`started ${f.path}: press play (Space) to listen, then change something and run the block (Ctrl+Enter)`, "ok");
+  } catch (e) { log("could not start a new song: " + e.message, "error"); }
+};
 function closeOpenMenu() { const m = document.getElementById("open-menu"); if (m) m.remove(); }
 $("btn-open").onclick = async (e) => {
   e.stopPropagation();

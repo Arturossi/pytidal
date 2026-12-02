@@ -191,6 +191,8 @@ def main(argv=None) -> int:
                     help="listen to a MIDI controller (part of its name; the first when omitted) so cc(74) and the like follow its knobs")
     ap.add_argument("--midi-clock-in", nargs="?", const="", metavar="NAME",
                     help="follow the tempo and Start/Stop of other MIDI gear (part of its name; the first when omitted)")
+    ap.add_argument("--keep-playing", action="store_true",
+                    help="with --gui: keep playing after the browser window is closed (by default it pauses after 5 seconds)")
     ap.add_argument("--link", action="store_true",
                     help="join an Ableton Link session: follow its tempo and start on its next bar (needs LinkPython-extern)")
     ap.add_argument("--midi-port", metavar="NAME", help="with --sink midi: the MIDI output to play on (part of its name)")
@@ -328,7 +330,7 @@ def main(argv=None) -> int:
         if args.gui:
             from .web import Gui
 
-            gui = Gui(sched, ns, args.file, port=args.port)
+            gui = Gui(sched, ns, args.file, port=args.port, idle_pause=None if args.keep_playing else 5.0)
             try:
                 link = gui.start()
             except OSError as err:

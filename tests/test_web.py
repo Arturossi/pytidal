@@ -3,6 +3,8 @@ import http.client
 import json
 import os
 import tempfile
+import threading
+import time
 import unittest
 
 
@@ -556,6 +558,52 @@ class FileTests(unittest.TestCase):
         finally:
             srv.close()
 
+    def test_closing_the_window_pauses_the_song_after_a_moment(self):
+        srv = Server()
+        try:
+            srv.gui.idle_pause = 0.3
+            srv.gui._watch_stop.set()
+            srv.gui._watch_stop.clear()
+            threading.Thread(target=srv.gui._watch_viewers, daemon=True).start()
+            time.sleep(0.5)
+            self.assertFalse(srv.sched.paused)                              # no window has been open yet: keep playing
+            conn = http.client.HTTPConnection("127.0.0.1", srv.port, timeout=5)
+            conn.request("GET", "/api/events?t=test-token", headers={"Host": f"127.0.0.1:{srv.port}"})
+            response = conn.getresponse()
+            response.fp.readline()
+            self.assertEqual(srv.gui.viewers, 1)
+            time.sleep(0.6)
+            self.assertFalse(srv.sched.paused)                              # a window is open
+            response.close()
+            conn.close()
+            end = time.time() + 5
+            while not srv.sched.paused and time.time() < end:
+                time.sleep(0.05)
+            self.assertTrue(srv.sched.paused)                               # closed: paused
+            self.assertEqual(srv.gui.viewers, 0)
+        finally:
+            srv.close()
+
+    def test_a_new_song_is_made_opened_and_never_over_an_old_one(self):
+        d = tempfile.mkdtemp()
+        with open(os.path.join(d, "a.py"), "w", encoding="utf-8") as f:
+            f.write("d1(s('bd'))\n")
+        srv = Server(os.path.join(d, "a.py"))
+        try:
+            made = srv.post("/api/new", {"name": "fresh start"})[1]
+            self.assertTrue(made["ok"])
+            self.assertEqual(made["path"], "fresh start.py")
+            self.assertTrue(os.path.isfile(os.path.join(d, "fresh start.py")))
+            self.assertEqual(sorted(srv.sched.patterns), ["d1", "d2"])               # the starter song, ready to play
+            self.assertTrue(srv.get("/api/state")[1]["paused"])
+            self.assertEqual(srv.get("/api/file")[1]["path"], "fresh start.py")
+            self.assertEqual(srv.post("/api/new", {"name": "fresh start"})[0], 400)    # never over an existing song
+            self.assertEqual(srv.post("/api/new", {"name": "a"})[0], 400)
+            for bad in ("", "../x", "a/b", "x" * 80):
+                self.assertEqual(srv.post("/api/new", {"name": bad})[0], 400, bad)
+        finally:
+            srv.close()
+
     def test_a_name_saves_as_a_new_file_and_never_over_an_old_one(self):
         d = tempfile.mkdtemp()
         with open(os.path.join(d, "a.py"), "w", encoding="utf-8") as f:
@@ -701,6 +749,7 @@ class StaticAssetTests(unittest.TestCase):
         self.assertIn("/api/audition", script)
         self.assertIn('id="mini-preview"', self.read("index.html"))                             # the strip under the editor
         self.assertIn("/api/mini", script)
+        self.assertIn('id="btn-new"', self.read("index.html"))                                  # start a new song
         self.assertIn('id="btn-rec"', self.read("index.html"))                                  # recording from a keyboard
         for ident in ("btn-rec-opts", "rec-menu", "rec-cycles", "rec-steps", "rec-count"):                   # the options sit in a popover
             self.assertIn(f'id="{ident}"', self.read("index.html"))
