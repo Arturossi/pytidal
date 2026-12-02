@@ -33,6 +33,11 @@ input:focus, textarea:focus { outline: 1px solid var(--accent); }
 .volume input { width: 110px; accent-color: var(--accent); }
 #master-volume-label { min-width: 38px; text-align: right; font: 12px var(--mono); color: var(--text); }
 .live { color: var(--dim); font-size: 12px; display: flex; align-items: center; gap: 4px; }
+.menu-arrow { padding: 4px 6px; margin-left: -8px; }
+.popover { position: fixed; z-index: 50; padding: 8px 10px; display: flex; flex-direction: column; gap: 8px; background: var(--panel);
+    border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 6px 18px rgba(0,0,0,.35); font-size: 12px; }
+.popover[hidden] { display: none; }
+.popover label { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--dim); }
 #open-menu { position: fixed; z-index: 50; min-width: 220px; max-height: 60vh; overflow: auto; padding: 6px; display: flex; flex-direction: column; gap: 2px;
   background: var(--panel); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 6px 20px rgba(0, 0, 0, .4); }
 #open-menu button { text-align: left; background: transparent; border: 0; padding: 4px 8px; border-radius: 4px; color: inherit; font: inherit; cursor: pointer; }

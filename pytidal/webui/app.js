@@ -965,6 +965,15 @@ $("btn-open").onclick = async (e) => {
   });
 };
 document.addEventListener("click", (e) => { if (!e.target.closest("#open-menu")) closeOpenMenu(); });
+$("btn-rec-opts").onclick = (e) => {                                    // the recording options live in a small popover
+  e.stopPropagation();
+  const menu = $("rec-menu");
+  if (!menu.hidden) { menu.hidden = true; return; }
+  const r = $("btn-rec-opts").getBoundingClientRect();
+  menu.style.top = r.bottom + 4 + "px"; menu.style.left = Math.max(8, Math.min(r.left, innerWidth - 200)) + "px";
+  menu.hidden = false;
+};
+document.addEventListener("click", (e) => { if (!e.target.closest("#rec-menu")) $("rec-menu").hidden = true; });
 $("open-file").addEventListener("change", async (e) => {
   const file = e.target.files[0]; e.target.value = ""; if (!file) return;
   if (S.dirty && !confirm("The code in the editor has changes that are not saved. Open another song anyway?")) return;

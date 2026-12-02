@@ -1242,8 +1242,8 @@ phrase.s("gm_piano").rev().off(0.25, lambda p: p.add(note(12)))
 ```
 
 **Into the code, from the browser.** The **Rec** button at the top of the browser view does this for you: put the cursor
-where the phrase should go, press **Rec**, and play for the number of cycles in the box next to it (two by default, at the
-song's tempo). Four clicks count you in first (untick **count in** to start at once), and the list beside the box says how
+where the phrase should go, press **Rec**, and play for the number of cycles set in the small menu next to it, the **▾** button (two by default, at the
+song's tempo). Four clicks count you in first (untick **count in** in that menu to start at once), and its **snap** list says how
 finely the notes are snapped: 1/8, 1/16 (the default) or 1/32 of a cycle. If there is no `mido` package or no keyboard the
 button says so straight away, before the count-in. The notes are written at the cursor as a line of code you can read and change, for example
 

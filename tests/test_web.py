@@ -702,6 +702,8 @@ class StaticAssetTests(unittest.TestCase):
         self.assertIn('id="mini-preview"', self.read("index.html"))                             # the strip under the editor
         self.assertIn("/api/mini", script)
         self.assertIn('id="btn-rec"', self.read("index.html"))                                  # recording from a keyboard
+        for ident in ("btn-rec-opts", "rec-menu", "rec-cycles", "rec-steps", "rec-count"):                   # the options sit in a popover
+            self.assertIn(f'id="{ident}"', self.read("index.html"))
         self.assertIn("/api/record", script)
         self.assertIn('data-tab="setup"', self.read("index.html"))                               # the Setup tab
         self.assertIn("/api/doctor", script)
