@@ -191,6 +191,8 @@ def main(argv=None) -> int:
                     help="listen to a MIDI controller (part of its name; the first when omitted) so cc(74) and the like follow its knobs")
     ap.add_argument("--midi-clock-in", nargs="?", const="", metavar="NAME",
                     help="follow the tempo and Start/Stop of other MIDI gear (part of its name; the first when omitted)")
+    ap.add_argument("--link", action="store_true",
+                    help="join an Ableton Link session: follow its tempo and start on its next bar (needs LinkPython-extern)")
     ap.add_argument("--midi-port", metavar="NAME", help="with --sink midi: the MIDI output to play on (part of its name)")
     ap.add_argument("--cps", type=float, default=0.5, help="cycles per second (default 0.5)")
     ap.add_argument("--watch", action="store_true", help="re-run FILE every time it is saved")
@@ -289,6 +291,14 @@ def main(argv=None) -> int:
 
     sched = Scheduler(make_sink(args.sink or ("audio" if args.gui else "print"), args.midi_port, args.midi_clock), cps=args.cps)
     ns = build_namespace(sched)
+    if args.link:
+        from .linksync import LinkSync
+
+        try:
+            LinkSync(sched)                       # registers itself as sched.link
+        except RuntimeError as err:
+            raise SystemExit(f"pytidal: {err}")
+        print("[pytidal] Ableton Link: following the shared tempo; the song starts on the next bar")
     if args.midi_clock_in is not None:
         from .midi import MidiClockIn
 

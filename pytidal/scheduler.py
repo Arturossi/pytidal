@@ -92,6 +92,21 @@ class Clock:
         self._t0 = t
         self.cps = float(cps)
 
+    def align(self, cycle: float, cps: float | None = None) -> None:
+        """Make the clock read a given cycle right now (used to line up with an outside clock such as Ableton Link).
+
+        Parameters
+        ----------
+        cycle : float
+            The cycle that it should be at this moment.
+        cps : float, optional
+            A new tempo; the old one stays when omitted.
+        """
+        self._t0 = self.now()
+        self._c0 = float(cycle)
+        if cps is not None:
+            self.cps = float(cps)
+
 
 @dataclass
 class SchedEvent:
@@ -232,6 +247,7 @@ class Scheduler:
         self._offsets: list = [(Fraction(-10**9), Fraction(0))]
         self._tick_lock = threading.Lock()        # a pause waits for the tick that is running, so nothing leaks out after it
         self.listeners: list = []                 # functions called with every SchedEvent as it is sent (a GUI's highlights)
+        self.link = None                          # a LinkSync, when the song follows an Ableton Link session
         self.paused = False                       # transport: the song is held at _paused_at
         self._paused_at = Fraction(0)
         self.version = 0                          # bumped whenever a pattern changes (a GUI redraws on it)
@@ -475,16 +491,27 @@ class Scheduler:
             if halt:
                 halt()                                # a MIDI sink with clock on tells the other gear to stop too
 
-    def resume(self) -> None:
-        """Carry on from the cycle where :meth:`pause` held the song."""
+    def resume(self, wall_cycle=None) -> None:
+        """Carry on from the cycle where :meth:`pause` held the song.
+
+        Parameters
+        ----------
+        wall_cycle : number, optional
+            The clock cycle at which the song carries on (a moment a little ahead, for example the next bar of an Ableton
+            Link session). By default it carries on at once, except that with Link the song waits for the next bar.
+        """
         with self._tick_lock:
             if not self.paused:
                 return
+            if wall_cycle is None and self.link is not None:
+                self.link.resume_at_next_bar()          # with Link, a restart waits for the next bar of the shared grid
+                return
             now = self.clock.now()
             wall = F(self.clock.cycle_at(now))
-            self._offset = self._paused_at - wall
-            self._offsets.append((wall, self._offset))
-            self._last = wall
+            at = wall if wall_cycle is None else F(wall_cycle)
+            self._offset = self._paused_at - at
+            self._offsets.append((at, self._offset))
+            self._last = max(at, wall)
             self.paused = False
 
     def seek(self, cycle) -> None:

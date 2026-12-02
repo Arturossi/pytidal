@@ -363,3 +363,99 @@ class MidiClockInTests(unittest.TestCase):
             time.sleep(0.005)
         follower.close()
         self.assertTrue(sched.paused)
+
+
+class LinkTests(unittest.TestCase):
+    """Ableton Link with a fake session whose beat grid runs on a fake clock."""
+
+    class FakeSession:
+        def __init__(self, now, bpm=120.0, start=100.0):
+            self.now, self.bpm, self.start, self.t0 = now, bpm, start, now()
+            self.sent, self.closed = [], False
+
+        def read(self):
+            return self.start + (self.now() - self.t0) * self.bpm / 60.0, self.bpm
+
+        def set_tempo(self, bpm):
+            beat = self.read()[0]
+            self.start, self.t0, self.bpm = beat, self.now(), bpm
+            self.sent.append(bpm)
+
+        def peers(self):
+            return 2
+
+        def close(self):
+            self.closed = True
+
+    def make(self, bpm=120.0, start=100.3):
+        from pytidal.linksync import LinkSync
+        from pytidal.scheduler import Clock, ListSink, Scheduler
+        t = {"v": 50.0}
+        now = lambda: t["v"]
+        sched = Scheduler(ListSink(), clock=Clock(0.5, now=now), lookahead=0.1)
+        session = self.FakeSession(now, bpm, start)
+        sync = LinkSync(sched, session=session, interval=3600)          # polled by hand, no thread work
+        return t, sched, session, sync
+
+    def advance(self, t, sync, seconds, step=0.005):
+        for _ in range(int(round(seconds / step))):
+            t["v"] += step
+            sync.poll()
+
+    def test_the_tempo_and_the_beat_follow_the_session(self):
+        t, sched, session, sync = self.make(bpm=90.0)
+        self.assertAlmostEqual(sched.clock.cps, 90 / 240, places=6)
+        self.advance(t, sync, 1.0)
+        beat = session.read()[0]
+        self.assertAlmostEqual(sched.clock.cycle_at(t["v"]), beat / 4, places=3)
+        session.bpm, session.start, session.t0 = 150.0, session.read()[0], t["v"]          # a peer speeds up
+        self.advance(t, sync, 0.5)
+        self.assertAlmostEqual(sched.clock.cps, 150 / 240, places=3)
+        sync.close()
+
+    def test_the_song_waits_for_the_next_bar_then_starts_at_cycle_zero(self):
+        t, sched, session, sync = self.make(bpm=120.0, start=100.3)             # bar 25 began 0.3 beats ago
+        self.assertTrue(sched.paused)
+        self.advance(t, sync, 0.2)
+        self.assertTrue(sched.paused)                                           # next bar is 3.7 beats away (1.85 s)
+        self.advance(t, sync, 2.0)
+        self.assertFalse(sched.paused)
+        beat = session.read()[0]
+        self.assertAlmostEqual(float(sched.position(t["v"])), beat / 4 - 26, places=2)          # bar 26 is song cycle 0
+        sync.close()
+
+    def test_a_tempo_set_here_is_shared_and_a_stopped_song_restarts_on_a_bar(self):
+        t, sched, session, sync = self.make()
+        self.advance(t, sync, 3.0)
+        sched.set_cps(0.6)
+        self.advance(t, sync, 0.05)
+        self.assertEqual(session.sent[-1], 144.0)
+        self.assertAlmostEqual(sched.clock.cps, 0.6, places=3)
+        sched.pause()
+        sched.resume()                                                           # waits for a bar
+        self.assertTrue(sched.paused)
+        self.advance(t, sync, 2.0)
+        self.assertFalse(sched.paused)
+        sync.close()
+        self.assertTrue(session.closed)
+        self.assertIsNone(sched.link)
+
+    def test_a_drifting_clock_is_pulled_back_without_a_jump(self):
+        t, sched, session, sync = self.make()
+        self.advance(t, sync, 3.0)
+        sched.clock.align(sched.clock.cycle_at(t["v"]) + 0.05, None)             # 0.05 cycles ahead
+        before = sched.clock.cycle_at(t["v"])
+        sync.poll()
+        self.assertAlmostEqual(sched.clock.cycle_at(t["v"]), before, places=6)    # no jump
+        self.advance(t, sync, 8.0)
+        self.assertLess(abs(session.read()[0] / 4 - sched.clock.cycle_at(t["v"])), 0.002)
+        sync.close()
+
+    def test_without_the_package_the_error_says_what_to_install(self):
+        import sys
+        from unittest import mock
+        from pytidal.linksync import LinkSession
+        with mock.patch.dict(sys.modules, {"link": None}):
+            with self.assertRaises(RuntimeError) as caught:
+                LinkSession(120.0)
+        self.assertIn("LinkPython-extern", str(caught.exception))

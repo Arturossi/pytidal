@@ -12,6 +12,7 @@ dependencies = ["numpy"]
 [project.optional-dependencies]
 live = ["sounddevice"]
 export = ["soundfile"]
+link = ["LinkPython-extern"]
 docs = ["sphinx>=7", "furo", "myst-parser"]
 
 [project.scripts]

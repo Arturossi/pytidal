@@ -1235,6 +1235,24 @@ d1(nrpn("<10:64 10:100>"))                         # one message per cycle, alon
 d2(note("c3 e3").s("gm_flute").nrpn("5:20"))       # with notes
 ```
 
+### Playing in time with Ableton Link
+
+[Ableton Link](https://www.ableton.com/en/link/) keeps programs on the same network (Ableton Live, Traktor, Max, other
+pytidal sessions, many phone apps) at one tempo and on one beat grid, with nobody in charge. Install the wrapper once, then
+add `--link`:
+
+```bash
+pip install LinkPython-extern
+python -m pytidal song.py --watch --link
+```
+
+pytidal joins the session: the song waits for the next bar of the shared grid and starts there, its tempo follows the
+shared tempo, and a tempo you set here (`cps(0.6)`, the tempo box, Tap) is shared with everyone else. One cycle is one bar
+of 4 beats. The clock is pulled gently back in line if it drifts, never with a jump. Pressing Play after a pause also waits
+for the next bar.
+
+Start and stop are not shared (Link's optional start/stop sync), so each program starts on a bar of its own accord.
+
 ### Following another device's clock
 
 `--midi-clock-in` makes pytidal follow the tempo and the Start / Stop buttons of other gear (a drum machine, a DAW, a
