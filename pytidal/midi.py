@@ -982,6 +982,117 @@ def input_names() -> list:
     return names
 
 
+#: The latest value (0..127) of each MIDI controller that has moved, keyed by ``(channel, number)``.
+_CC: dict = {}
+
+
+def set_cc(number: int, value: int, channel: int | None = None) -> None:
+    """Set the value that :func:`cc` reads, as if a knob had been turned.
+
+    Parameters
+    ----------
+    number : int
+        The controller number, 0 to 127.
+    value : int
+        The value, 0 to 127.
+    channel : int, optional
+        The MIDI channel, 0 to 15. Without one the value counts for every channel.
+    """
+    _CC[(channel, int(number))] = min(max(int(value), 0), 127)
+
+
+def cc(number: int, channel: int | None = None) -> Pattern:
+    """A MIDI knob or slider as a continuous pattern from 0 to 1.
+
+    Parameters
+    ----------
+    number : int
+        The controller number (``74`` is usually a filter cutoff knob, ``1`` the mod wheel).
+    channel : int, optional
+        Only listen to this MIDI channel, 0 to 15; by default the newest value from any channel counts.
+
+    Returns
+    -------
+    Pattern
+        A signal: each time the music asks, it is the controller's latest value divided by 127 (0 until the controller
+        has moved). Scale it with ``.range(lo, hi)``. Values come from :class:`MidiControlIn` (``--midi-in``) or
+        :func:`set_cc`.
+
+    Examples
+    --------
+    >>> from pytidal import cc
+    >>> from pytidal.midi import set_cc
+    >>> set_cc(74, 127)
+    >>> [e.value for e in cc(74).segment(1).first_cycle()]
+    [1.0]
+    >>> [e.value for e in cc(74).range(200, 2200).segment(1).first_cycle()]
+    [2200.0]
+    >>> set_cc(74, 0)
+    """
+    from .pattern import signal
+
+    key = (channel, int(number))
+
+    def read(_t):
+        return _CC.get(key, 0) / 127
+
+    return signal(read)
+
+
+class MidiControlIn:
+    """Listen to a MIDI device in the background and remember the position of its knobs for :func:`cc`.
+
+    Parameters
+    ----------
+    port : str, optional
+        Part of the name of the input device (the first one is used when omitted).
+    opener : callable, optional
+        ``opener(name)`` returns an object with ``iter_pending()`` and ``close()``; tests pass a fake. By default the device
+        is opened with ``mido``.
+    interval : float, default 0.005
+        How often, in seconds, the device is checked.
+
+    Raises
+    ------
+    RuntimeError
+        If ``mido`` is not installed or no MIDI input is found.
+    """
+
+    def __init__(self, port: str | None = None, opener=None, interval: float = 0.005):
+        if opener is None:
+            names = input_names()
+            import mido
+
+            name = next((n for n in names if port and port.lower() in n.lower()), names[0])
+            opener = mido.open_input
+        else:
+            name = port or "fake"
+        self.name = name
+        self._input = opener(name)
+        self._interval = interval
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, name="pytidal-midi-in", daemon=True)
+        self._thread.start()
+
+    def _run(self) -> None:
+        while not self._stop.is_set():
+            for msg in self._input.iter_pending():
+                if msg.type == "control_change":
+                    # the newest value counts for "any channel" and is also kept for its own channel
+                    set_cc(msg.control, msg.value)
+                    set_cc(msg.control, msg.value, getattr(msg, "channel", None))
+            time.sleep(self._interval)
+
+    def close(self) -> None:
+        """Stop listening and close the device."""
+        self._stop.set()
+        self._thread.join(timeout=1)
+        try:
+            self._input.close()
+        except Exception:                                            # noqa: BLE001
+            pass
+
+
 def record_notes(port: str | None = None, seconds: float = 8.0) -> list:
     """Listen to a MIDI keyboard and return what was played.
 

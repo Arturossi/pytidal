@@ -29,7 +29,7 @@ INSTANCE_ATTRS = {"query", "marks", "length", "loop_start"}
 SIGNALS = {"silence", "sine", "cosine", "saw", "isaw", "tri", "square", "rand", "perlin"}
 PATTERN_FUNCTIONS = {"stack", "cat", "slowcat", "seq", "sequence", "fastcat", "timecat", "polymeter", "arrange", "pure",
                      "reify", "mini", "run", "randcat", "wchoose", "choose", "irand", "choose_by", "signal", "steady",
-                     "choose_cycles", "chooseCycles"}
+                     "choose_cycles", "chooseCycles", "cc"}
 
 
 def namespace_names() -> set:

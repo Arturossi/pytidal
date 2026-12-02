@@ -635,6 +635,7 @@ s("bd*4").when_cycle(lambda c: c % 3 == 2, lambda p: p.rev())
 | `layer(f1, f2, ...)` | stack the results of several functions |
 | `off(t, f)` | stack the pattern with `f(pattern)` shifted t cycles later (the classic echo-harmony) |
 | `echo(times, time, feedback)` | repeat each event, `time` cycles apart, getting quieter |
+| `cc(number, channel=None)` | a MIDI knob or slider as a signal from 0 to 1; needs `--midi-in` (part 12) |
 | `op(symbol, other)` | Tidal's operators as a string: `"#"`, `"\|+\|"`, `"\|+"`, `"+\|"`, `"\|<"`, `"\|>"`, with `+ - * / % ++ < >` in the middle. Bars say where the rhythm comes from: both bars, only where the two overlap; left bar, this pattern's; right bar, `other`'s. `<` keeps this pattern's values, `>` takes `other`'s |
 | `a >> b`, `a << b`, `a.set(b)` | short for `#` (`a.op("#", b)`: a's rhythm, b's controls win), `\|<` (a's rhythm, a's controls win), and `#` again |
 | `stut_with(n, time, f)` (`stutWith`, `echo_with`) | n copies, `time` cycles apart; each copy is the one before, moved later, with `f` applied once more (Tidal's `stutWith`) |
@@ -1233,6 +1234,24 @@ file. On its own it makes no sound and does not show in the piano roll; with a n
 d1(nrpn("<10:64 10:100>"))                         # one message per cycle, alone
 d2(note("c3 e3").s("gm_flute").nrpn("5:20"))       # with notes
 ```
+
+### Knobs and sliders: `cc`
+
+`cc(number)` is a MIDI knob or slider as a continuous pattern from 0 to 1, so a controller can play your sounds while the
+music runs. Start pytidal with `--midi-in` (add part of the device's name to pick one; the first is used otherwise), put
+the song file first, and turn a knob:
+
+```bash
+python -m pytidal song.py --watch --midi-in "nanoKONTROL"
+```
+
+```python
+d1(s("hh*8").lpf(cc(74).range(300, 6000)).gain(cc(7)))     # knob 74 is the filter, slider 7 the volume
+d2(note("c3 e3 g3").s("saw").lpf(cc(1, channel=0).range(200, 3000)))   # only from MIDI channel 1
+```
+
+The value is read each time the music asks for it, a little ahead of the sound, and is 0 until the knob has moved. In the
+guide's examples (and tests) `pytidal.midi.set_cc(74, 100)` stands in for a turned knob.
 
 ### Recording a keyboard
 

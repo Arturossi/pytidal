@@ -8,7 +8,7 @@ from .controls import (CONTROL_NAMES, SCALES, as_params, controls, midi_to_freq,
 from .more import chooseCycles, choose_cycles, perlin, randcat, run, wchoose
 from .scheduler import Clock, ListSink, PrintSink, Scheduler, SchedEvent
 from .osc import SuperDirtSink
-from .midi import load_midi
+from .midi import cc, load_midi
 from .samples import samples
 
 def soundfont(path, normalize=True, quiet: bool = False, stereo: bool = True):
@@ -59,6 +59,6 @@ __all__ = [
     "isaw", "polymeter", "pure", "rand", "reify", "saw", "seq", "sequence", "signal", "silence", "sine",
     "slowcat", "square", "stack", "steady", "timecat", "tri", "mini", "MiniError", "note_to_midi",
     "midi_to_freq", "scale_degree", "as_params", "Clock", "ListSink", "PrintSink", "Scheduler",
-    "SchedEvent", "SuperDirtSink", "load_midi", "samples", "perlin", "randcat", "run", "wchoose", "choose_cycles", "chooseCycles", "soundfont", "CONTROL_NAMES", "SCALES",
+    "SchedEvent", "SuperDirtSink", "load_midi", "samples", "perlin", "randcat", "run", "wchoose", "choose_cycles", "chooseCycles", "cc", "soundfont", "CONTROL_NAMES", "SCALES",
     *controls.keys(),
 ]

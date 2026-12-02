@@ -234,3 +234,65 @@ class SampleCuttingTests(unittest.TestCase):
         ev = s("break").loop_at(2).first_cycle()
         self.assertEqual([(e.whole.end - e.whole.begin, e.value["splice"]) for e in ev], [(2, 1)])
         self.assertEqual(len(s("break").loopAt(4).first_cycle()), 1)
+
+
+class MidiControlInTests(unittest.TestCase):
+    def tearDown(self):
+        from pytidal.midi import set_cc
+        for n in (74, 1):
+            set_cc(n, 0)
+            set_cc(n, 0, 2)
+
+    def test_cc_follows_the_knob_and_scales(self):
+        from pytidal import cc
+        from pytidal.midi import set_cc
+        self.assertEqual([e.value for e in cc(74).segment(1).first_cycle()], [0.0])        # nothing moved yet
+        set_cc(74, 127)
+        self.assertEqual([e.value for e in cc(74).range(200, 2200).segment(1).first_cycle()], [2200.0])
+        set_cc(74, 64)
+        self.assertAlmostEqual(cc(74).segment(1).first_cycle()[0].value, 64 / 127)
+
+    def test_a_control_can_follow_a_knob(self):
+        from pytidal import cc
+        from pytidal.midi import set_cc
+        set_cc(74, 127)
+        p = s("bd*2").lpf(cc(74).range(200, 2200))
+        self.assertEqual([e.value["cutoff"] for e in p.first_cycle()], [2200.0, 2200.0])
+        set_cc(74, 0)
+        self.assertEqual([e.value["cutoff"] for e in p.first_cycle()], [200.0, 200.0])
+
+    def test_a_channel_can_be_picked(self):
+        from pytidal import cc
+        from pytidal.midi import set_cc
+        set_cc(1, 127, 2)
+        self.assertEqual(cc(1, channel=2).segment(1).first_cycle()[0].value, 1.0)
+        self.assertEqual(cc(1, channel=3).segment(1).first_cycle()[0].value, 0.0)
+
+    def test_the_listener_reads_control_changes_from_a_device(self):
+        from types import SimpleNamespace as Msg
+        from pytidal import cc
+        from pytidal.midi import MidiControlIn
+
+        class Device:
+            def __init__(self):
+                self.queue = [Msg(type="note_on", note=60, velocity=90, channel=0),
+                              Msg(type="control_change", control=74, value=100, channel=2)]
+                self.closed = False
+
+            def iter_pending(self):
+                out, self.queue = self.queue, []
+                return out
+
+            def close(self):
+                self.closed = True
+
+        device = Device()
+        listener = MidiControlIn(opener=lambda name: device, interval=0.001)
+        end = time.time() + 2
+        while device.queue and time.time() < end:
+            time.sleep(0.005)
+        time.sleep(0.02)
+        self.assertAlmostEqual(cc(74).segment(1).first_cycle()[0].value, 100 / 127)
+        self.assertAlmostEqual(cc(74, channel=2).segment(1).first_cycle()[0].value, 100 / 127)
+        listener.close()
+        self.assertTrue(device.closed)
