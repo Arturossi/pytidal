@@ -296,3 +296,70 @@ class MidiControlInTests(unittest.TestCase):
         self.assertAlmostEqual(cc(74, channel=2).segment(1).first_cycle()[0].value, 100 / 127)
         listener.close()
         self.assertTrue(device.closed)
+
+
+class MidiClockInTests(unittest.TestCase):
+    def make(self):
+        from pytidal.midi import MidiClockIn
+        from pytidal.scheduler import Clock, ListSink, Scheduler
+        clock = {"t": 0.0}
+        sched = Scheduler(ListSink(), clock=Clock(0.5, now=lambda: clock["t"]))
+
+        class Quiet:
+            def iter_pending(self):
+                return []
+
+            def close(self):
+                pass
+
+        follower = MidiClockIn(sched, opener=lambda name: Quiet(), now=lambda: clock["t"], interval=0.5)
+        return clock, sched, follower
+
+    def pulses(self, clock, follower, count, gap):
+        for _ in range(count):
+            clock["t"] += gap
+            follower.handle("clock")
+
+    def test_the_tempo_follows_the_pulses(self):
+        clock, sched, follower = self.make()
+        gap = 1 / (96 * 1.0)                                   # 96 pulses a second is one cycle a second
+        self.pulses(clock, follower, 60, gap)
+        self.assertAlmostEqual(sched.clock.cps, 1.0, places=2)
+        self.pulses(clock, follower, 60, gap / 2)               # twice as fast
+        self.assertAlmostEqual(sched.clock.cps, 2.0, places=2)
+        follower.close()
+
+    def test_start_stop_and_continue_drive_the_transport(self):
+        clock, sched, follower = self.make()
+        follower.handle("stop")
+        self.assertTrue(sched.paused)
+        follower.handle("start")
+        self.assertFalse(sched.paused)
+        follower.handle("stop")
+        follower.handle("continue")
+        self.assertFalse(sched.paused)
+        follower.close()
+
+    def test_a_fake_device_is_read(self):
+        from types import SimpleNamespace as Msg
+        from pytidal.midi import MidiClockIn
+        from pytidal.scheduler import ListSink, Scheduler
+
+        class Device:
+            def __init__(self):
+                self.queue = [Msg(type="stop"), Msg(type="note_on")]
+
+            def iter_pending(self):
+                out, self.queue = self.queue, []
+                return out
+
+            def close(self):
+                pass
+
+        sched = Scheduler(ListSink())
+        follower = MidiClockIn(sched, opener=lambda name: Device(), interval=0.001)
+        end = time.time() + 2
+        while not sched.paused and time.time() < end:
+            time.sleep(0.005)
+        follower.close()
+        self.assertTrue(sched.paused)

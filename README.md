@@ -13,7 +13,7 @@ beat to exporting seamless game loops, with every command explained and every ex
 
 ```powershell
 cd E:\Desktop\oka\pytidal
-python -m unittest discover -s tests -t .      # 908 tests (the export tests need `soundfile`, the real-soundfont ones need a font; they skip without)
+python -m unittest discover -s tests -t .      # 911 tests (the export tests need `soundfile`, the real-soundfont ones need a font; they skip without)
 python -m pytidal --doctor                     # what is installed and what is missing, with the fix for each
 python -m pytidal                              # REPL, prints events
 python -m pytidal examples/song.py --watch     # re-runs the file every time you save it
@@ -397,7 +397,7 @@ a new public item has no docstring or its parameters are not described.
 
 - Live playback (`--sink audio` / `pulse`) has run on a real output device and in WSL without errors, but nobody
   has listened to check the timing or the sound by ear yet. The same goes for recording a MIDI keyboard
-  (`Rec` in the browser view): it is tested with a fake keyboard, not with hardware. `nrpn`, `--midi-clock` and `--midi-in` (`cc`) are likewise tested with fakes, not with real gear.
+  (`Rec` in the browser view): it is tested with a fake keyboard, not with hardware. `nrpn`, `--midi-clock`, `--midi-clock-in` and `--midi-in` (`cc`) are likewise tested with fakes, not with real gear.
 - The `gm_*` instruments are synthesised approximations unless you load a soundfont (see above). Your own samples
   work (`samples("folder")`, see the guide); there is no bundled sample library.
 - SuperDirt output is tested against a local UDP socket, not a real SuperDirt. The ffmpeg export path is tested

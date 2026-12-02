@@ -1093,6 +1093,101 @@ class MidiControlIn:
             pass
 
 
+class MidiClockIn:
+    """Follow the tempo and the Start / Stop buttons of other MIDI gear.
+
+    Parameters
+    ----------
+    scheduler : Scheduler
+        The song to steer: its tempo is set from the incoming clock, Start rewinds and plays, Stop pauses, Continue
+        resumes.
+    port : str, optional
+        Part of the name of the input device (the first one is used when omitted).
+    opener : callable, optional
+        ``opener(name)`` returns an object with ``iter_pending()`` and ``close()``; tests pass a fake.
+    now : callable, default time.perf_counter
+        The clock used to time the pulses; tests pass a fake.
+    interval : float, default 0.002
+        How often, in seconds, the device is checked.
+    smooth : int, default 24
+        How many pulses (one beat) the tempo is averaged over.
+
+    Raises
+    ------
+    RuntimeError
+        If ``mido`` is not installed or no MIDI input is found.
+
+    Notes
+    -----
+    Only the tempo and the transport follow the other gear; the beat is not phase-locked, so start the other device (or press
+    its Start) on the song's first beat.
+    """
+
+    PULSES_PER_CYCLE = 96
+
+    def __init__(self, scheduler, port: str | None = None, opener=None, now=time.perf_counter, interval: float = 0.002,
+                 smooth: int = 24):
+        if opener is None:
+            names = input_names()
+            import mido
+
+            name = next((n for n in names if port and port.lower() in n.lower()), names[0])
+            opener = mido.open_input
+        else:
+            name = port or "fake"
+        self.name, self.scheduler, self.now = name, scheduler, now
+        self._times: list = []
+        self._smooth = max(int(smooth), 2)
+        self._input = opener(name)
+        self._interval = interval
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, name="pytidal-midi-clock-in", daemon=True)
+        self._thread.start()
+
+    def handle(self, kind: str) -> None:
+        """React to one real-time message.
+
+        Parameters
+        ----------
+        kind : {'clock', 'start', 'stop', 'continue'}
+            Which message arrived: a clock pulse (tempo), or a transport button.
+        """
+        if kind == "clock":
+            self._times.append(self.now())
+            del self._times[:-self._smooth - 1]
+            if len(self._times) > self._smooth:
+                span = self._times[-1] - self._times[0]
+                if span > 0:
+                    self.scheduler.set_cps((len(self._times) - 1) / span / self.PULSES_PER_CYCLE)
+        elif kind == "start":
+            self._times.clear()
+            self.scheduler.rewind()
+            self.scheduler.resume()
+        elif kind == "continue":
+            self._times.clear()
+            self.scheduler.resume()
+        elif kind == "stop":
+            self.scheduler.pause()
+
+    def _run(self) -> None:
+        kinds = {"clock": "clock", "start": "start", "stop": "stop", "continue": "continue"}
+        while not self._stop.is_set():
+            for msg in self._input.iter_pending():
+                kind = kinds.get(getattr(msg, "type", ""))
+                if kind:
+                    self.handle(kind)
+            time.sleep(self._interval)
+
+    def close(self) -> None:
+        """Stop listening and close the device."""
+        self._stop.set()
+        self._thread.join(timeout=1)
+        try:
+            self._input.close()
+        except Exception:                                            # noqa: BLE001
+            pass
+
+
 def record_notes(port: str | None = None, seconds: float = 8.0) -> list:
     """Listen to a MIDI keyboard and return what was played.
 

@@ -1235,6 +1235,19 @@ d1(nrpn("<10:64 10:100>"))                         # one message per cycle, alon
 d2(note("c3 e3").s("gm_flute").nrpn("5:20"))       # with notes
 ```
 
+### Following another device's clock
+
+`--midi-clock-in` makes pytidal follow the tempo and the Start / Stop buttons of other gear (a drum machine, a DAW, a
+hardware sequencer), the opposite of `--midi-clock`:
+
+```bash
+python -m pytidal song.py --watch --midi-clock-in "My Drum Machine"
+```
+
+The tempo is averaged over one beat of clock pulses (24 per beat, 96 per cycle). **Start** rewinds the song and plays,
+**Stop** pauses it and **Continue** resumes. Only the tempo and the transport follow; the beat itself is not phase-locked,
+so start the other device on the song's first beat. Tempo changes you make by hand are overwritten while the clock runs.
+
 ### Knobs and sliders: `cc`
 
 `cc(number)` is a MIDI knob or slider as a continuous pattern from 0 to 1, so a controller can play your sounds while the
