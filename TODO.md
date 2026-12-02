@@ -74,8 +74,9 @@ Add as your songs need them. Each Strudel song you port will show the real gaps.
 
 - [x] `arp` modes: 13 now (up, down, updown, downup, up&down, down&up, converge, diverge, disconverge, pinkyup,
       pinkyupdown, thumbup, thumbupdown). Not done: a random mode.
-- [x] Your own samples, `slice`, `splice`, `bank`, `cut`, `begin`/`end`. Not done: `chop`, `loopAt`, `striate`,
-      `unit("c")`, an `accelerate` glide, a sample library to download.
+- [x] Your own samples, `slice`, `splice`, `bank`, `cut`, `begin`/`end`. `chop`, `striate` and `loopAt` are done
+      (`loopAt` fits the sample to its event with the splice flag, so there is no `unit("c")`). Not done: an `accelerate`
+      glide, a sample library to download.
 - [x] `nrpn`, `stutWith`, `chooseCycles` (also `echoWith`). `--midi-clock` sends MIDI clock, start, stop and song position.
 
 ## Known limits already documented (see README)

@@ -592,6 +592,9 @@ s("hh*8").swing(4)
 | `chunk(n, f)` | each cycle apply `f` to a different n-th of the pattern, in turn |
 | `collect()` | group events starting together into one event holding a list |
 | `slice(n, indices)` / `splice(n, indices)` | play parts of a sample in the order of `indices` (part 4) |
+| `chop(n)` | cut each event into `n` pieces that play the sample from start to finish (within an existing `begin`/`end`) |
+| `striate(n)` | `n` copies of the pattern, copy `i` playing piece `i` of every sample, so the samples are interlaced |
+| `loop_at(n)` (`loopAt`) | stretch each sample to fill `n` cycles, played once per `n` cycles |
 
 ```python
 n("5").struct("t f t t")                     # n 5 on steps 1, 3 and 4

@@ -28,7 +28,7 @@ import threading
 from typing import TYPE_CHECKING
 
 from .controls import as_params
-from .pattern import Pattern, reify
+from .pattern import Event, Pattern, Span, reify
 
 if TYPE_CHECKING:                        # numpy is imported where audio is read, so "import pytidal" stays quick
     import numpy as np
@@ -377,5 +377,123 @@ def _splice(self, n, indices):
     return _slice(self, n, indices).fmap(lambda v: {**v, "splice": 1})
 
 
+def _chop(self, n):
+    """Cut every event into equal parts, each playing the next piece of the sample.
+
+    Parameters
+    ----------
+    n : int, str or Pattern
+        How many parts each event is cut into.
+
+    Returns
+    -------
+    Pattern
+        ``n`` events in the time of each original one, with ``begin`` and ``end`` set so that together they play the
+        sample from start to finish. An event that already has ``begin`` and ``end`` is cut within that stretch.
+
+    See Also
+    --------
+    Pattern.striate : cut every sample and interlace the pieces over the whole pattern.
+    Pattern.slice
+
+    Examples
+    --------
+    >>> from pytidal import s
+    >>> sorted((str(e.whole.begin), e.value["begin"], e.value["end"]) for e in s("break").chop(2).first_cycle())
+    [('0', 0.0, 0.5), ('1/2', 0.5, 1.0)]
+    """
+    def one(count):
+        count = int(count)
+        if count < 1:
+            raise ValueError("chop needs at least one part")
+
+        def query(span):
+            out = []
+            for e in self.query(span):
+                if e.whole is None:
+                    out.append(e)
+                    continue
+                params = as_params(e.value)
+                start = float(params.get("begin", 0.0))
+                stop = float(params.get("end", 1.0))
+                width = e.whole.end - e.whole.begin
+                for i in range(count):
+                    whole = Span(e.whole.begin + width * i / count, e.whole.begin + width * (i + 1) / count)
+                    part = whole.subspan(e.part)
+                    if part is None:
+                        continue
+                    out.append(Event(whole, part, {**params, "begin": start + (stop - start) * i / count,
+                                                   "end": start + (stop - start) * (i + 1) / count}, e.context))
+            return out
+
+        return Pattern(query)
+
+    return reify(n).fmap(one).inner_join()
+
+
+def _striate(self, n):
+    """Cut every sample into ``n`` parts and play the first part of everything, then the second, and so on.
+
+    Parameters
+    ----------
+    n : int
+        How many parts each sample is cut into (and how many times the cycle is repeated, once per part).
+
+    Returns
+    -------
+    Pattern
+        The pattern squeezed ``n`` times into a cycle, copy ``i`` playing part ``i`` of each sample, so the samples are
+        interlaced.
+
+    Raises
+    ------
+    ValueError
+        If ``n`` is less than 1.
+
+    See Also
+    --------
+    Pattern.chop
+
+    Examples
+    --------
+    >>> from pytidal import s
+    >>> sorted((str(e.whole.begin), e.value["s"], e.value["begin"]) for e in s("a b").striate(2).first_cycle())
+    [('0', 'a', 0.0), ('1/2', 'a', 0.5), ('1/4', 'b', 0.0), ('3/4', 'b', 0.5)]
+    """
+    n = int(n)
+    if n < 1:
+        raise ValueError("striate needs at least one part")
+    from .pattern import fastcat
+
+    return fastcat(*[self.fmap(lambda v, i=i: {**as_params(v), "begin": i / n, "end": (i + 1) / n}) for i in range(n)])
+
+
+def _loop_at(self, n):
+    """Stretch each sample so that it fills ``n`` cycles exactly, and play it once per ``n`` cycles.
+
+    Parameters
+    ----------
+    n : number
+        The number of cycles one sample should last.
+
+    Returns
+    -------
+    Pattern
+        The pattern slowed by ``n`` with ``splice`` set, so a sample is sped up or down to the length of its (now longer)
+        event. Also available as ``loopAt``.
+
+    Examples
+    --------
+    >>> from pytidal import s
+    >>> [(str(e.whole.end - e.whole.begin), e.value["splice"]) for e in s("break").loop_at(2).first_cycle()]
+    [('2', 1)]
+    """
+    return self.slow(n).fmap(lambda v: {**as_params(v), "splice": 1})
+
+
 Pattern.slice = _slice
 Pattern.splice = _splice
+Pattern.chop = _chop
+Pattern.striate = _striate
+Pattern.loop_at = _loop_at
+Pattern.loopAt = _loop_at

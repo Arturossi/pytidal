@@ -207,3 +207,30 @@ class OperatorTests(unittest.TestCase):
     def test_unknown_operators_are_refused(self):
         with self.assertRaises(ValueError):
             note("1").op("|?|", note("2"))
+
+
+class SampleCuttingTests(unittest.TestCase):
+    def test_chop_cuts_each_event_into_consecutive_pieces(self):
+        p = s("break").chop(4)
+        ev = sorted(p.first_cycle(), key=lambda e: e.whole.begin)
+        self.assertEqual([(e.value["begin"], e.value["end"]) for e in ev], [(0.0, 0.25), (0.25, 0.5), (0.5, 0.75), (0.75, 1.0)])
+        self.assertEqual([str(e.whole.begin) for e in ev], ["0", "1/4", "1/2", "3/4"])
+
+    def test_chop_stays_inside_an_existing_begin_and_end(self):
+        ev = sorted(s("a").begin(0.5).end(1).chop(2).first_cycle(), key=lambda e: e.whole.begin)
+        self.assertEqual([(e.value["begin"], e.value["end"]) for e in ev], [(0.5, 0.75), (0.75, 1.0)])
+
+    def test_chop_takes_a_pattern_and_refuses_zero(self):
+        p = s("a b").chop("<2 3>")
+        self.assertEqual((len(p.first_cycle(0)), len(p.first_cycle(1))), (4, 6))
+        with self.assertRaises(ValueError):
+            s("a").chop(0).first_cycle()
+
+    def test_striate_plays_the_first_piece_of_everything_first(self):
+        ev = sorted(s("a b").striate(2).first_cycle(), key=lambda e: e.whole.begin)
+        self.assertEqual([(e.value["s"], e.value["begin"]) for e in ev], [("a", 0.0), ("b", 0.0), ("a", 0.5), ("b", 0.5)])
+
+    def test_loop_at_stretches_a_sample_over_n_cycles(self):
+        ev = s("break").loop_at(2).first_cycle()
+        self.assertEqual([(e.whole.end - e.whole.begin, e.value["splice"]) for e in ev], [(2, 1)])
+        self.assertEqual(len(s("break").loopAt(4).first_cycle()), 1)

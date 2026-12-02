@@ -23,7 +23,7 @@ SOUND_FUNCTIONS = {"s", "sound"}
 NOTE_FUNCTIONS = {"note"}
 MINI_ONLY = {"struct", "mask", "fast", "slow", "early", "late", "segment", "ply", "iter", "iter_back", "degrade_by",
              "sometimes_by", "somecycles_by", "euclid", "euclid_inv", "euclid_legato", "chunk", "arp", "every",
-             "fade_in", "fade_out", "crossfade_loop", "slice", "splice", "swing", "rolled_by", "press_by", "linger",
+             "fade_in", "fade_out", "crossfade_loop", "slice", "splice", "chop", "swing", "rolled_by", "press_by", "linger",
              "rot", "hurry", "off", "inside", "outside"}
 INSTANCE_ATTRS = {"query", "marks", "length", "loop_start"}
 SIGNALS = {"silence", "sine", "cosine", "saw", "isaw", "tri", "square", "rand", "perlin"}
