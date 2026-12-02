@@ -396,12 +396,13 @@ a new public item has no docstring or its parameters are not described.
 ## Known limits
 
 - Live playback (`--sink audio` / `pulse`) has run on a real output device and in WSL without errors, but nobody
-  has listened to check the timing or the sound by ear yet.
+  has listened to check the timing or the sound by ear yet. The same goes for recording a MIDI keyboard
+  (`Rec` in the browser view): it is tested with a fake keyboard, not with hardware.
 - The `gm_*` instruments are synthesised approximations unless you load a soundfont (see above). Your own samples
   work (`samples("folder")`, see the guide); there is no bundled sample library.
 - SuperDirt output is tested against a local UDP socket, not a real SuperDirt. The ffmpeg export path is tested
   only with a mock.
-- Not ported: `nrpn`, MIDI clock and importing `.mid` files, `chooseCycles`, tidal-style `#` / `|+|` operator syntax (use methods and
-  `+ - * /`), sample-based functions (`slice`, `splice`, `bank`).
-- LFOs restart with every note; a sidechain duck does not dip reverb that is already ringing.
+- Not ported: `nrpn`, `stutWith`, `chooseCycles`, MIDI clock, tidal-style `#` / `|+|` operator syntax (use methods and
+  `+ - * /`).
+- LFOs restart with every note unless you add `lfosync(1)`; a sidechain duck does not dip reverb that is already ringing.
 - `rand` follows Strudel's algorithm but has not been compared value-by-value with Strudel's output.
