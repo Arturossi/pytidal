@@ -631,6 +631,8 @@ s("bd*4").when_cycle(lambda c: c % 3 == 2, lambda p: p.rev())
 | `layer(f1, f2, ...)` | stack the results of several functions |
 | `off(t, f)` | stack the pattern with `f(pattern)` shifted t cycles later (the classic echo-harmony) |
 | `echo(times, time, feedback)` | repeat each event, `time` cycles apart, getting quieter |
+| `op(symbol, other)` | Tidal's operators as a string: `"#"`, `"\|+\|"`, `"\|+"`, `"+\|"`, `"\|<"`, `"\|>"`, with `+ - * / % ++ < >` in the middle. Bars say where the rhythm comes from: both bars, only where the two overlap; left bar, this pattern's; right bar, `other`'s. `<` keeps this pattern's values, `>` takes `other`'s |
+| `a >> b`, `a << b`, `a.set(b)` | short for `#` (`a.op("#", b)`: a's rhythm, b's controls win), `\|<` (a's rhythm, a's controls win), and `#` again |
 | `stut_with(n, time, f)` (`stutWith`, `echo_with`) | n copies, `time` cycles apart; each copy is the one before, moved later, with `f` applied once more (Tidal's `stutWith`) |
 | `choose_cycles(a, b, ...)` (`chooseCycles`) | one of the arguments for each whole cycle, picked at random but the same on every play |
 | `jux(f)` | the original on the left, `f(pattern)` on the right |
@@ -1559,7 +1561,7 @@ the built-in synth ignores: `unit`, `begin`, `end`, `cut`, `squiz`, `accelerate`
 | `note("c3 e3").s("sawtooth")` | identical (`s("saw")` also works) |
 | `.degradeBy(0.3)` | `.degradeBy(0.3)` or `.degrade_by(0.3)` |
 | `$` and `#` in Tidal: `d1 $ s "bd" # gain 0.8` | `d1(s("bd").gain(0.8))`: chain methods |
-| `|+|`, `|+` operators | `.add(...)`, `.mul(...)` with `how="left"` / `"both"` |
+| `#`, `\|+\|`, `\|+`, `\|<` operators | `a >> b` is `#`, `a << b` is `\|<`, and `a.op("\|+\|", b)` writes any of them as a string (see part 6) |
 | `stack(a, b)` / `cat(a, b)` | identical |
 | `arrange([4, a], [8, b])` | `arrange((4, a), (8, b))` |
 | `.room(.3).size(4)` | `.room(0.3).size(0.4)`: size here is 0..1 |

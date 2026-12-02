@@ -28,6 +28,7 @@ This is a working log, not legal advice.
 | `zoom(b, e)` | "show only b..e of each cycle, stretched" | per-cycle linear time mapping |
 | `bite(n, idx)` | "cut a cycle into n parts, play them in the order of the index pattern" | zoom + squeeze_join |
 | `stut_with(n, t, f)` / `echo_with`, `choose_cycles` | Tidal's documented `stutWith` (f applied to the whole stack so far, each copy `t` later) and Strudel's documented `chooseCycles` (one random pick per cycle) | a recursive stack of `late` and `f`; `choose_in_with(rand.segment(1), xs)` |
+| `op`, `>>`, `<<`, `set` | Tidal's documented operator family (`#`, `|+|`, `|+`, `+|`, `|<`, `|>` ...: the bars say whose structure is kept, the symbol how values meet) | strings parsed with a regex and mapped onto the existing `app_left` / `app_right` / `app_both`; `>>` and `<<` chosen because Python cannot spell `#` or `|+|` |
 | `--midi-clock` | the MIDI specification: clock 0xF8 at 24 pulses per quarter note, Start 0xFA, Continue 0xFB, Stop 0xFC, Song Position 0xF2 in sixteenths (6 pulses) | 96 pulses per cycle (a cycle is 4 beats here, bpm = cps x 240); pulses counted on the song's own grid |
 | `nrpn("n:v")`, `nrpnn`, `nrpv` | the MIDI specification: NRPN = controllers 99/98 (number) then 6/38 (value), 14 bits | my own splitting into the four messages; events with `nrpn` and no sound are sent only to MIDI and skipped by the synth, SuperDirt and the roll |
 | `ply_with(n, f)` | "like ply, applying f cumulatively to each repetition" | per-event expansion + squeeze_join |

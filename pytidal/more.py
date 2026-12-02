@@ -7,6 +7,8 @@ See docs/PROVENANCE.md for what each one is based on.
 from __future__ import annotations
 
 import math
+import operator
+import re
 from fractions import Fraction
 
 from .pattern import (Event, Pattern, Span, F, _patternify, _time_to_rand, choose_in_with, fastcat,
@@ -681,6 +683,84 @@ def _crossfade_loop(self, length, fade, curve="equal_power"):
     return Pattern(query)
 
 
+_OPERATORS = {
+    "+": operator.add, "++": operator.add, "-": operator.sub, "*": operator.mul, "/": operator.truediv, "%": operator.mod,
+}
+
+
+def _op(self, symbol, other) -> Pattern:
+    """Combine two patterns with one of Tidal's operators, written as a string.
+
+    Tidal's ``#``, ``|+|``, ``|<`` and the rest cannot be written in Python (``#`` starts a comment), so they are named
+    here instead. The bars say where the rhythm comes from: both bars (``"|+|"``) keep only where the two overlap, a bar on
+    the left (``"|+"``) keeps this pattern's rhythm, a bar on the right (``"+|"``) keeps ``other``'s. The symbol in the
+    middle says how the values meet: ``+ - * / % ++`` calculate, key by key for controls (``++`` joins text), ``<`` keeps
+    the values from this pattern, ``>`` takes them from ``other``.
+
+    Parameters
+    ----------
+    symbol : str
+        One of ``#``, or ``|`` / nothing around ``+ - * / % ++ < >``, for example ``"|+|"``, ``"|<"``, ``"*|"``. ``#`` is
+        the same as ``"|>"``; a bare ``"+"`` is the same as ``"|+|"``.
+    other : Pattern, str or number
+        The pattern to combine with.
+
+    Returns
+    -------
+    Pattern
+        The combined pattern. Controls are combined key by key, and a key only one side has is kept.
+
+    Raises
+    ------
+    ValueError
+        If the symbol is not one of the operators above.
+
+    See Also
+    --------
+    Pattern.add, Pattern.sub, Pattern.mul : the same calculations with ``how='left'|'right'|'both'``.
+
+    Examples
+    --------
+    >>> from pytidal import n, s
+    >>> p = s("bd sn").op("#", n("1 2 3"))                      # the rhythm of the left, the values of both
+    >>> sorted((str(e.whole.begin), e.value["s"], e.value["n"]) for e in p.first_cycle())
+    [('0', 'bd', 1), ('0', 'bd', 2), ('1/2', 'sn', 2), ('1/2', 'sn', 3)]
+    >>> q = n("1 2").op("|+|", n("10 20 30 40"))
+    >>> sorted((str(e.whole.begin), e.value["n"]) for e in q.first_cycle())
+    [('0', 11), ('1/2', 32), ('1/4', 21), ('3/4', 42)]
+    >>> [e.value["n"] for e in n("1 2").op("|<", n("9")).first_cycle()]
+    [1, 2]
+    """
+    m = re.fullmatch(r"(\|?)(\+\+|[-+*/%<>])(\|?)|#", str(symbol).strip())
+    if not m:
+        raise ValueError(f"unknown operator {symbol!r}: use # or one of + - * / % ++ < > with | on the side(s) that give the rhythm")
+    if m.group(0) == "#":
+        left, core, right = True, ">", False
+    else:
+        left, core, right = bool(m.group(1)), m.group(2), bool(m.group(3))
+    how = "both" if left == right else ("left" if left else "right")
+    if core in ("<", ">"):
+        def pick(a, b):
+            loser, winner = (b, a) if core == "<" else (a, b)
+            if isinstance(a, dict) and isinstance(b, dict):
+                return {**loser, **winner}
+            return winner
+        o = reify(other)
+        return {"left": self.app_left, "right": self.app_right, "both": self.app_both}[how](o, pick)
+    name = {"+": "add", "++": "add", "-": "sub", "*": "mul", "/": "div", "%": "mod"}[core]
+    return getattr(self, name)(other, how=how)
+
+
+def _keep_right(self, other) -> Pattern:
+    """``self >> other``: Tidal's ``#``, this pattern's rhythm with the controls of ``other`` added (``other`` wins a clash)."""
+    return _op(self, "#", other)
+
+
+def _keep_left(self, other) -> Pattern:
+    """``self << other``: Tidal's ``|<``, this pattern's rhythm, with ``other`` only adding controls this one lacks."""
+    return _op(self, "|<", other)
+
+
 def _install() -> None:
     methods = {
         "swing_by": _patternify(_swing_by), "swing": _patternify(_swing),
@@ -696,6 +776,7 @@ def _install() -> None:
         "somecycles_by": _patternify(_somecycles_by), "somecycles": _somecycles,
         "rev_range": _rev_range,
         "stut_with": _patternify(_stut_with), "echo_with": _patternify(_stut_with),
+        "op": _op, "set": _keep_right, "__rshift__": _keep_right, "__lshift__": _keep_left,
         "fade_in": _fade_in, "fade_out": _fade_out, "crossfade_loop": _crossfade_loop,
     }
     for name, fn in methods.items():

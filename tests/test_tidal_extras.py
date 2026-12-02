@@ -2,7 +2,7 @@
 import time
 import unittest
 
-from pytidal import chooseCycles, choose_cycles, note, nrpn, s, stack
+from pytidal import chooseCycles, choose_cycles, gain, note, nrpn, s, stack
 from pytidal.audio import render_voice
 from pytidal.controls import as_params, is_control_only
 from fractions import Fraction
@@ -174,3 +174,36 @@ class MidiClockTests(unittest.TestCase):
         self.flush(now, port, sink, 1000.5)
         sink.close()
         self.assertIn(bytes([0xFC]), port.sent)
+
+
+class OperatorTests(unittest.TestCase):
+    def vals(self, p):
+        return sorted((str(e.whole.begin), tuple(sorted(e.value.items()))) for e in p.first_cycle())
+
+    def test_hash_keeps_the_left_rhythm_and_the_right_values_win(self):
+        p = s("bd sn").op("#", s("hh"))
+        self.assertEqual([(str(e.whole.begin), e.value["s"]) for e in p.first_cycle()], [("0", "hh"), ("1/2", "hh")])
+        self.assertEqual(self.vals(s("bd sn") >> note("1")), self.vals(s("bd sn").op("|>", note("1"))))
+
+    def test_bars_choose_where_the_rhythm_comes_from(self):
+        a, b = note("1 2"), note("10 20 30 40")
+        starts = lambda p: {str(e.whole.begin) for e in p.first_cycle()}
+        self.assertEqual(starts(a.op("|+|", b)), {"0", "1/4", "1/2", "3/4"})
+        self.assertEqual(starts(a.op("|+", b)), {"0", "1/2"})
+        self.assertEqual(starts(a.op("+|", b)), {"0", "1/4", "1/2", "3/4"})
+        self.assertEqual(starts(a.op("+", b)), starts(a.op("|+|", b)))
+
+    def test_calculations_work_key_by_key(self):
+        p = note("1 2").op("|*|", note("10"))
+        self.assertEqual(sorted(e.value["note"] for e in p.first_cycle()), [10, 20])
+        q = s("bd").gain(0.5).op("|+", gain(0.25))
+        self.assertEqual([e.value["gain"] for e in q.first_cycle()], [0.75])
+
+    def test_left_and_right_value_choice(self):
+        self.assertEqual([e.value["note"] for e in (note("1 2") << note("9")).first_cycle()], [1, 2])
+        self.assertEqual([e.value["note"] for e in note("1 2").op("|>", note("9")).first_cycle()], [9, 9])
+        self.assertEqual([e.value for e in s("bd").set(s("sn")).first_cycle()], [{"s": "sn"}])
+
+    def test_unknown_operators_are_refused(self):
+        with self.assertRaises(ValueError):
+            note("1").op("|?|", note("2"))
