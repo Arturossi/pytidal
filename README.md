@@ -13,7 +13,7 @@ beat to exporting seamless game loops, with every command explained and every ex
 
 ```powershell
 cd E:\Desktop\oka\pytidal
-python -m unittest discover -s tests -t .      # 901 tests (the export tests need `soundfile`, the real-soundfont ones need a font; they skip without)
+python -m unittest discover -s tests -t .      # 904 tests (the export tests need `soundfile`, the real-soundfont ones need a font; they skip without)
 python -m pytidal --doctor                     # what is installed and what is missing, with the fix for each
 python -m pytidal                              # REPL, prints events
 python -m pytidal examples/song.py --watch     # re-runs the file every time you save it

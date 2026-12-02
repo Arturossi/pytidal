@@ -369,7 +369,8 @@ Controls the **built-in synth** uses are marked ✔; others are passed through t
 |---|---|
 | `speed(x)` ✔ | playback speed of **drums**: `2` = an octave up and half as long, `-1` = backwards. Pitched sounds ignore it (use `note`) |
 | `freq(hz)` ✔ | pitch in Hz |
-| `detune`, `accelerate` | SuperDirt only |
+| `accelerate(x)` ✔ | a pitch slide: the speed changes in a straight line from 1 to `1 + x` over the note (`1` ends an octave up, `-0.5` an octave down); the sound gets shorter or longer with it |
+| `detune` | SuperDirt only |
 
 ### Envelope (the shape of one note)
 
@@ -1550,7 +1551,7 @@ python -m pytidal song.py --sink osc --watch
 ```
 
 With SuperDirt you get its samples (`s("bd:3")` picks sample number 3 of the folder `bd`) and the controls
-the built-in synth ignores: `unit`, `begin`, `end`, `cut`, `squiz`, `accelerate`, `detune`, `resonance`,
+the built-in synth ignores: `unit`, `squiz`, `detune`, `resonance`,
 `orbit`, `channel`. This path is tested against a local UDP socket, not a running SuperDirt.
 
 ---

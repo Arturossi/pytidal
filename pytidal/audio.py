@@ -466,6 +466,47 @@ def _flanger(x: np.ndarray, rate: float, params: dict, sr: int, t0: float = 0.0)
     return out * 0.6
 
 
+def glide(x: np.ndarray, accelerate: float, duration: float, sr: int = SR) -> np.ndarray:
+    """Make a sound speed up or slow down while it plays: a pitch slide.
+
+    Parameters
+    ----------
+    x : numpy.ndarray
+        The sound, mono ``(n,)`` or stereo ``(n, 2)``.
+    accelerate : float
+        How much the playback speed changes over ``duration``: the speed rises in a straight line from 1 to
+        ``1 + accelerate`` (``1`` ends an octave up, ``-0.5`` ends an octave down) and then stays there.
+    duration : float
+        The time in seconds that the change takes, usually the length of the note.
+    sr : int, default 44100
+        The sample rate in hertz.
+
+    Returns
+    -------
+    numpy.ndarray
+        The glided sound; it is shorter when it speeds up and longer when it slows down, as with ``speed``.
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> from pytidal.audio import glide
+    >>> x = np.arange(1000, dtype=float)
+    >>> len(glide(x, 0.0, 0.01, 1000)), len(glide(x, 1.0, 0.1, 1000)) < 1000, len(glide(x, -0.5, 0.1, 1000)) > 1000
+    (1000, True, True)
+    """
+    if not accelerate or len(x) < 2:
+        return x
+    ramp = max(duration * sr, 1.0)
+    k = np.arange(min(len(x) * 20, int(len(x) / 0.05) + 1))
+    rates = np.maximum(1.0 + accelerate * np.minimum(k / ramp, 1.0), 0.05)
+    pos = np.cumsum(rates) - rates[0]
+    pos = pos[pos < len(x) - 1]
+    grid = np.arange(len(x))
+    if x.ndim == 1:
+        return np.interp(pos, grid, x).astype(np.float32)
+    return np.stack([np.interp(pos, grid, x[:, c]) for c in range(x.shape[1])], axis=1).astype(np.float32)
+
+
 def _resample(x: np.ndarray, speed: float) -> np.ndarray:
     """Play a buffer faster (speed > 1, higher and shorter) or slower; negative plays it backwards."""
     if speed == 0:
@@ -747,6 +788,8 @@ def render_voice(params: dict, duration: float, sr: int = SR) -> np.ndarray | No
             mono = _tone(kind, round(_pitch(params), 4), n, min(int(gate * sr), n), a, d, s, r,
                          float(params.get("fm", 0) or 0), float(params.get("fmh", 1) or 1),
                          None if swept else _num(params.get("cutoff")), _num(params.get("hcutoff")), sr)
+    if params.get("accelerate") and own is None:      # a pitch slide (your own samples do it in sample_voice)
+        mono = glide(mono, float(params["accelerate"]), duration, sr)
     if params.get("reverse"):
         # play the sound backwards: trim to the note's length so the swell ends exactly where the note ends
         keep = int(duration * sr) if name not in DRUMS else len(mono)

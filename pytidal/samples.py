@@ -305,6 +305,10 @@ def sample_voice(name: str, params: dict, duration: float, sr: int):
                else np.stack([np.interp(pos, grid, seg[:, c]) for c in range(2)], axis=1)).astype(np.float32)
     else:
         seg = np.array(seg, dtype=np.float32)
+    if params.get("accelerate"):                           # a pitch slide over the length of the note
+        from .audio import glide
+
+        seg = glide(seg, float(params["accelerate"]), duration, sr)
     if params.get("legato") is not None:                   # hold only as long as the note, then let go
         keep = max(int(duration * float(params["legato"]) * sr), 1)
         rel = max(int(pick("release", 0.005) * sr), 1)

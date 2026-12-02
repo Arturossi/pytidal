@@ -215,7 +215,7 @@ CONTROL_DOCS = {
     "note": ("Sound", "the pitch, as a note name (c3, ef4) or a MIDI number (60 is middle C)"),
     "freq": ("Sound", "the pitch in hertz"),
     "speed": ("Sound", "playback speed of drums and samples: 2 is an octave up and half as long, -1 plays backwards"),
-    "accelerate": ("Sound", "pitch slide while the sound plays (SuperDirt only)"),
+    "accelerate": ("Sound", "pitch slide: the speed changes in a straight line from 1 to 1 + accelerate over the note, so 1 ends an octave up and -0.5 an octave down"),
     "detune": ("Sound", "detune amount (SuperDirt only)"),
     "kit": ("Sound", "play drum names from the named soundfont drum kit"),
     "program": ("Sound", "play the soundfont preset with this number, whatever s says"),

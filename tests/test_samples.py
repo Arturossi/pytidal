@@ -324,3 +324,24 @@ class PipelineTests(Library):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AccelerateTests(Library):
+    def freq(self, v, start, stop):
+        m = mono(v)[start:stop]
+        return np.sum(np.diff(np.sign(m)) != 0) / (len(m) / SR) / 2
+
+    def test_a_sample_slides_up_while_it_plays(self):
+        plain = self.hit(s="pad")
+        up = self.hit(s="pad", accelerate=1.0)
+        self.assertLess(len(up), len(plain))                                         # faster means shorter
+        self.assertGreater(self.freq(up, 16000, 20000), 1.4 * self.freq(up, 0, 2000))
+
+    def test_it_slides_down_and_the_start_is_unchanged(self):
+        down = self.hit(s="pad", accelerate=-0.5)
+        self.assertGreater(len(down), len(self.hit(s="pad")))
+        self.assertAlmostEqual(self.freq(down, 0, 2000), self.freq(self.hit(s="pad"), 0, 2000), delta=40)
+
+    def test_synth_sounds_and_drums_slide_too(self):
+        for s in ("sine", "bd"):
+            self.assertNotEqual(len(render_voice({"s": s, "accelerate": 1.0}, 0.4)), len(render_voice({"s": s}, 0.4)))
