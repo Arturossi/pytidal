@@ -29,7 +29,7 @@ import zlib
 
 import numpy as np
 
-from .controls import as_params
+from .controls import as_params, is_control_only
 from .pattern import reify
 
 PALETTE = [(80, 160, 255), (255, 140, 60), (90, 200, 120), (230, 90, 140), (180, 130, 255), (240, 210, 70),
@@ -71,6 +71,8 @@ def collect_notes(tracks: dict, cycles: float, begin=0) -> list:
             if e.whole is None or not e.has_onset():
                 continue
             params = as_params(e.value)
+            if is_control_only(params):                       # a MIDI message (nrpn), not a note
+                continue
             drum = drum_key(params)
             key = drum if drum is not None else key_for(params)
             notes.append((index, name, key, float(e.whole.begin - begin), float(e.whole.end - begin), drum is not None))

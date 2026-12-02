@@ -170,9 +170,11 @@ class SuperDirtSink:
         ev : SchedEvent
             The event; its controls are sent as name/value pairs together with the cycle, tempo and duration.
         """
-        from .controls import as_params
+        from .controls import as_params, is_control_only
 
         params = as_params(ev.value)
+        if is_control_only(params):                       # a MIDI message (nrpn): SuperDirt would play a default sound for it
+            return
         args = ["cps", float(ev.cps), "cycle", float(ev.cycle), "delta", float(ev.duration),
                 "orbit", int(params.pop("orbit", 0))]
         for k, v in params.items():

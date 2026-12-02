@@ -378,7 +378,7 @@ function acceptAc(i) {
 acBox.addEventListener("mousedown", (e) => { const row = e.target.closest(".item"); if (row) { e.preventDefault(); acceptAc(+row.dataset.i); } });
 
 /* ---- a strip under the editor: what the mini-notation string under the cursor plays (parsed on the server, never run) ---- */
-const MINI_CALLS = new Set(["mini", "stack", "cat", "seq", "sequence", "fastcat", "slowcat", "timecat", "randcat", "struct", "mask",
+const MINI_CALLS = new Set(["mini", "stack", "cat", "seq", "sequence", "fastcat", "slowcat", "timecat", "randcat", "choose_cycles", "chooseCycles", "struct", "mask",
   "fast", "slow", "early", "late", "segment", "ply", "euclid", "chunk", "every", "iter", "degrade_by", "sometimes_by", "off", "arp", "slice", "splice"]);
 let previewTimer = null, previewKey = "";
 function stringUnderCaret() {                                 // {text} of the one-line string the cursor is in, if it is a pattern

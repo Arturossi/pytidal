@@ -41,7 +41,7 @@ import threading
 import time
 from fractions import Fraction
 
-from .controls import as_params
+from .controls import as_params, is_control_only
 from .pattern import Event, Pattern, Span, reify
 
 TICKS = 480                      # ticks per quarter note; a cycle is 4 quarters
@@ -175,12 +175,71 @@ def pan_for(params: dict) -> int:
     return 64 if pan is None else min(max(int(round(float(pan) * 127)), 0), 127)
 
 
+def nrpn_of(params: dict):
+    """The NRPN message an event carries.
+
+    Parameters
+    ----------
+    params : dict
+        The controls of the event (``nrpnn`` and ``nrpv``, as ``nrpn("10:64")`` makes them).
+
+    Returns
+    -------
+    tuple of int or None
+        ``(number, value)``, each limited to 0 to 16383, or ``None`` when the event has no NRPN message. A missing ``nrpv``
+        counts as 0.
+
+    Examples
+    --------
+    >>> from pytidal.midi import nrpn_of
+    >>> nrpn_of({"nrpnn": 10, "nrpv": 64}), nrpn_of({"nrpnn": 99999, "nrpv": -3}), nrpn_of({"s": "bd"})
+    ((10, 64), (16383, 0), None)
+    """
+    if params.get("nrpnn") is None:
+        return None
+    clamp = lambda v: min(max(int(float(v)), 0), 16383)
+    return clamp(params["nrpnn"]), clamp(params.get("nrpv") or 0)
+
+
+def nrpn_messages(channel: int, number: int, value: int) -> list:
+    """The four control changes that make an NRPN message.
+
+    Parameters
+    ----------
+    channel : int
+        The MIDI channel, 0 to 15.
+    number, value : int
+        The parameter number and its value, each 0 to 16383 (14 bits).
+
+    Returns
+    -------
+    list of bytes
+        Controller 99 (number, high 7 bits), 98 (number, low 7 bits), 6 (value, high) and 38 (value, low), in the order a
+        synthesizer expects them.
+
+    Examples
+    --------
+    >>> from pytidal.midi import nrpn_messages
+    >>> [tuple(m) for m in nrpn_messages(0, 130, 1000)]
+    [(176, 99, 1), (176, 98, 2), (176, 6, 7), (176, 38, 104)]
+    """
+    cc = 0xB0 | channel
+    return [bytes([cc, 99, number >> 7]), bytes([cc, 98, number & 127]), bytes([cc, 6, value >> 7]), bytes([cc, 38, value & 127])]
+
+
 class _Channels:
     """Hands out MIDI channels: drums share channel 10; each (track, program) gets the next free melodic channel."""
 
     def __init__(self):
         self.assigned: dict = {}
         self.order = [c for c in range(16) if c != DRUM_CHANNEL]
+
+    def for_track(self, track) -> int:
+        """The channel a track's control messages go to: the one its notes use, or one of its own if it has played none yet."""
+        for (name, _program), channel in self.assigned.items():
+            if name == track:
+                return channel
+        return self.get(track, "nrpn")
 
     def get(self, track, program) -> int:
         key = (track, program)
@@ -257,6 +316,12 @@ def midi_bytes(tracks: dict, cycles: float, cps: float = 0.5, begin=0, ticks: in
             if e.whole is None or not e.has_onset():
                 continue
             params = as_params(e.value)
+            nrpn = nrpn_of(params)
+            if is_control_only(params):                              # an NRPN message and no note
+                start = int(round(float(e.whole.begin - begin) * per_cycle))
+                for data in nrpn_messages(channels.for_track(name), *nrpn):
+                    events.append((start, 0, data))
+                continue
             drum = drum_key(params)
             program = None if drum is not None else program_for(params)
             channel = DRUM_CHANNEL if drum is not None else channels.get(name, program)
@@ -269,6 +334,9 @@ def midi_bytes(tracks: dict, cycles: float, cps: float = 0.5, begin=0, ticks: in
                 if program is not None:
                     events.append((max(start - 1, 0), 0, bytes([0xC0 | channel, program])))
             events.append((max(start - 1, 0), 0, bytes([0xB0 | channel, 10, pan_for(params)])))
+            if nrpn is not None:
+                for data in nrpn_messages(channel, *nrpn):
+                    events.append((max(start - 1, 0), 0, data))
             events.append((start, 2, bytes([0x90 | channel, key, velocity_for(params)])))
             events.append((stop, 1, bytes([0x80 | channel, key, 0])))
         chunks.append(_track_chunk(events))
@@ -521,6 +589,13 @@ class MidiSink:
             The event; program, pan, note on and note off messages are queued for the right times.
         """
         params = as_params(ev.value)
+        nrpn = nrpn_of(params)
+        if is_control_only(params):                                  # an NRPN message and no note: just the message
+            with self._lock:
+                for data in nrpn_messages(self.channels.for_track(ev.channel), *nrpn):
+                    self._push(ev.time, data)
+            self._wake.set()
+            return
         drum = drum_key(params)
         if drum is not None:
             channel, key, program = DRUM_CHANNEL, drum, None
@@ -533,6 +608,9 @@ class MidiSink:
             if program is not None and self.programs.get(channel) != program:
                 self.programs[channel] = program
                 self._push(ev.time - 0.002, bytes([0xC0 | channel, program]))
+            if nrpn is not None:                                     # with a note: the message goes out just before it
+                for data in nrpn_messages(channel, *nrpn):
+                    self._push(ev.time - 0.0015, data)
             self._push(ev.time - 0.001, bytes([0xB0 | channel, 10, pan_for(params)]))
             self._push(ev.time, bytes([0x90 | channel, key, velocity]))
             self._push(ev.time + length, bytes([0x80 | channel, key, 0]))

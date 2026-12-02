@@ -27,6 +27,8 @@ This is a working log, not legal advice.
 | `rot(n)` | "shift values n steps along the events of a cycle, keeping the rhythm" | rotate values among onset events of a cycle |
 | `zoom(b, e)` | "show only b..e of each cycle, stretched" | per-cycle linear time mapping |
 | `bite(n, idx)` | "cut a cycle into n parts, play them in the order of the index pattern" | zoom + squeeze_join |
+| `stut_with(n, t, f)` / `echo_with`, `choose_cycles` | Tidal's documented `stutWith` (f applied to the whole stack so far, each copy `t` later) and Strudel's documented `chooseCycles` (one random pick per cycle) | a recursive stack of `late` and `f`; `choose_in_with(rand.segment(1), xs)` |
+| `nrpn("n:v")`, `nrpnn`, `nrpv` | the MIDI specification: NRPN = controllers 99/98 (number) then 6/38 (value), 14 bits | my own splitting into the four messages; events with `nrpn` and no sound are sent only to MIDI and skipped by the synth, SuperDirt and the roll |
 | `ply_with(n, f)` | "like ply, applying f cumulatively to each repetition" | per-event expansion + squeeze_join |
 | `brak()` | "every other cycle squashed into half a cycle and shifted by a quarter" | when_cycle + fastcat + late |
 | `iter_back`, `layer`, `inside`, `outside`, `ribbon`, `euclid_legato`, `hurry`, `jux_by`, `somecycles(_by)` | their documented one-line behaviour | small compositions of existing functions or direct per-cycle queries |

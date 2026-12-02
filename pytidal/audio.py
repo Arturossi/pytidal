@@ -42,7 +42,7 @@ import zlib
 
 import numpy as np
 
-from .controls import as_params, midi_to_freq
+from .controls import as_params, is_control_only, midi_to_freq
 
 SR = 44100
 BLOCK = 512
@@ -711,6 +711,8 @@ def render_voice(params: dict, duration: float, sr: int = SR) -> np.ndarray | No
         A stereo float32 array ``(frames, 2)``, or ``None`` for a sound this machine cannot make (an unknown name, or a
         soundfont-only drum with no soundfont loaded).
     """
+    if is_control_only(params):                       # a MIDI message such as nrpn("10:64"): nothing to play
+        return None
     name = str(params.get("s", "tri")).lower()
     name = DRUM_ALIASES.get(name, name)
     swept = bool(params.get("lpenv") or params.get("lplfo"))   # a moving cutoff replaces the fixed one

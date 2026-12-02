@@ -13,7 +13,7 @@ beat to exporting seamless game loops, with every command explained and every ex
 
 ```powershell
 cd E:\Desktop\oka\pytidal
-python -m unittest discover -s tests -t .      # 874 tests (the export tests need `soundfile`, the real-soundfont ones need a font; they skip without)
+python -m unittest discover -s tests -t .      # 887 tests (the export tests need `soundfile`, the real-soundfont ones need a font; they skip without)
 python -m pytidal --doctor                     # what is installed and what is missing, with the fix for each
 python -m pytidal                              # REPL, prints events
 python -m pytidal examples/song.py --watch     # re-runs the file every time you save it
@@ -402,7 +402,7 @@ a new public item has no docstring or its parameters are not described.
   work (`samples("folder")`, see the guide); there is no bundled sample library.
 - SuperDirt output is tested against a local UDP socket, not a real SuperDirt. The ffmpeg export path is tested
   only with a mock.
-- Not ported: `nrpn`, `stutWith`, `chooseCycles`, MIDI clock, tidal-style `#` / `|+|` operator syntax (use methods and
+- Not ported: MIDI clock, tidal-style `#` / `|+|` operator syntax (use methods and
   `+ - * /`).
 - LFOs restart with every note unless you add `lfosync(1)`; a sidechain duck does not dip reverb that is already ringing.
 - `rand` follows Strudel's algorithm but has not been compared value-by-value with Strudel's output.

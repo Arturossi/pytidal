@@ -198,6 +198,48 @@ def _bite(self, n, indices):
         lambda i: self.zoom(Fraction(int(i) % n, n), Fraction(int(i) % n + 1, n))).squeeze_join()
 
 
+def _stut_with(self, n, time, f):
+    """Repeat the pattern, each repeat later than the last and changed once more by a function.
+
+    This is Tidal's ``stutWith``: the first repeat is ``f(pattern.late(time))``, the second is ``f`` of the first one moved
+    later again, and so on, so a function such as "a bit quieter" or "an octave up" builds up with every repeat. (Strudel's
+    ``echoWith`` applies the function once to each repeat instead.)
+
+    Parameters
+    ----------
+    n : int, str or Pattern
+        How many copies there are in all, the original included; 1 or less gives the pattern unchanged.
+    time : number, str or Pattern
+        The gap between one copy and the next, in cycles (``0.125`` is an eighth of a cycle).
+    f : callable
+        Maps a pattern to a pattern, applied once more to each later copy.
+
+    Returns
+    -------
+    Pattern
+        The original with its changing echoes on top. Also available as ``echo_with`` and in camelCase as ``stutWith``.
+
+    See Also
+    --------
+    Pattern.off, Pattern.superimpose, pytidal.controls.echo
+
+    Examples
+    --------
+    >>> from pytidal import note
+    >>> p = note("c3").stut_with(3, 0.25, lambda x: x.add(note(12)))
+    >>> sorted((float(e.whole.begin), e.value["note"]) for e in p.first_cycle() if e.has_onset())
+    [(0.0, 48), (0.25, 60), (0.5, 72)]
+    """
+    n = int(n)
+
+    def build(count):
+        if count <= 1:
+            return self
+        return stack(f(build(count - 1).late(time)), self)
+
+    return build(n)
+
+
 def _ply_with(self, n, f):
     """Like ply, but repetition k has f applied k times: p.ply_with(3, lambda x: x.mul(2))."""
     n = int(n)
@@ -381,6 +423,41 @@ def randcat(*pats) -> Pattern:
         A pattern that plays a different pick each cycle; the picks are the same every time the song plays.
     """
     return choose_in_with(rand.segment(1).early(Fraction(1, 7)), pats)
+
+
+def choose_cycles(*xs) -> Pattern:
+    """Play one of several things each cycle, chosen at random.
+
+    Parameters
+    ----------
+    *xs : Pattern, str or object
+        The things to choose from: patterns, mini-notation strings, or plain values.
+
+    Returns
+    -------
+    Pattern
+        One of them for the whole of each cycle. The picks are the same every time the song plays, and a different one can
+        follow another or repeat. Also available as ``chooseCycles``.
+
+    See Also
+    --------
+    randcat : the same idea with a different shuffle of the picks.
+    pytidal.pattern.choose : a random value as often as you sample it.
+
+    Examples
+    --------
+    >>> from pytidal import choose_cycles
+    >>> p = choose_cycles("a b", "c d", "e f")
+    >>> all(len(p.first_cycle(c)) == 2 for c in range(8))                 # each cycle plays one whole pattern
+    True
+    >>> picks = lambda: [p.first_cycle(c)[0].value for c in range(16)]
+    >>> picks() == picks() and len(set(picks())) == 3                      # the same every time; all three get chosen
+    True
+    """
+    return choose_in_with(rand.segment(1), xs)
+
+
+chooseCycles = choose_cycles
 
 
 def wchoose(*pairs) -> Pattern:
@@ -618,6 +695,7 @@ def _install() -> None:
         "hurry": _patternify(_hurry), "jux_by": _jux_by,
         "somecycles_by": _patternify(_somecycles_by), "somecycles": _somecycles,
         "rev_range": _rev_range,
+        "stut_with": _patternify(_stut_with), "echo_with": _patternify(_stut_with),
         "fade_in": _fade_in, "fade_out": _fade_out, "crossfade_loop": _crossfade_loop,
     }
     for name, fn in methods.items():

@@ -265,6 +265,7 @@ song's sample rate once, and override a built-in drum with the same name (a `bd`
 | `begin(x)` `end(x)` | the part of the sample to play, as fractions (0..1). `end` smaller than `begin` plays that part backwards |
 | `note(n)` `root(n)` | pitch relative to the sample: `note` equal to `root` (default 60 = c4) plays it as recorded |
 | `legato(x)` | clip the sample to the note's length (times `x`), with `release` (default 5 ms) as the fade |
+| `nrpn("n:v")` `nrpnn(n)` `nrpv(v)` | a MIDI NRPN message, number and value each 0..16383; MIDI output only (see part 12) |
 | `attack(s)` | fade in |
 | `cut(n)` | a group: a new sound with the same `cut` on the same track cancels the previous one (open and closed hat, a monophonic bass) |
 | `gain` `pan` `cutoff` `hcutoff` and every effect | as for any sound; a stereo sample keeps its image and `pan` balances it |
@@ -630,6 +631,8 @@ s("bd*4").when_cycle(lambda c: c % 3 == 2, lambda p: p.rev())
 | `layer(f1, f2, ...)` | stack the results of several functions |
 | `off(t, f)` | stack the pattern with `f(pattern)` shifted t cycles later (the classic echo-harmony) |
 | `echo(times, time, feedback)` | repeat each event, `time` cycles apart, getting quieter |
+| `stut_with(n, time, f)` (`stutWith`, `echo_with`) | n copies, `time` cycles apart; each copy is the one before, moved later, with `f` applied once more (Tidal's `stutWith`) |
+| `choose_cycles(a, b, ...)` (`chooseCycles`) | one of the arguments for each whole cycle, picked at random but the same on every play |
 | `jux(f)` | the original on the left, `f(pattern)` on the right |
 | `jux_by(amount, f)` | like `jux` but with a narrower stereo spread (1 = full) |
 | `mul_gain(x)` | multiply the gain of every event |
@@ -1207,6 +1210,16 @@ from pytidal.midi import output_names
 print(output_names())                    # the MIDI outputs this computer offers
 ```
 
+### NRPN messages
+
+`nrpn("number:value")` sends a MIDI NRPN message (a 14-bit parameter, each part 0 to 16383) to the MIDI output and the MIDI
+file. On its own it makes no sound and does not show in the piano roll; with a note it goes out just before the note.
+
+```python
+d1(nrpn("<10:64 10:100>"))                         # one message per cycle, alone
+d2(note("c3 e3").s("gm_flute").nrpn("5:20"))       # with notes
+```
+
 ### Recording a keyboard
 
 ```python
@@ -1545,7 +1558,7 @@ the built-in synth ignores: `unit`, `begin`, `end`, `cut`, `squiz`, `accelerate`
 | `.lpf(800)` | `.lpf(800)` or `.cutoff(800)` |
 | `.pianoroll()`, `.scope()` | not available |
 | `samples(...)` and sample banks | not built in (SuperDirt output has them; soundfonts give instruments) |
-| `.slice`, `.splice`, `.bank`, `.chooseCycles`, MIDI/`nrpn` output | not ported |
+| MIDI clock | not ported |
 
 Strudel's `rand` algorithm is followed but not compared value-by-value with Strudel's output, so random
 patterns will not match theirs exactly.

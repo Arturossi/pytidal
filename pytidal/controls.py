@@ -198,6 +198,7 @@ CONTROL_NAMES = [
     "lpenv", "lpattack", "lpdecay", "lpsustain", "lprelease", "lplfo", "lplfodepth",
     "tremolo", "tremolodepth", "vibrato", "vibratodepth", "panlfo", "pandepth", "penv", "pdecay",
     "fadefrom", "fadeto", "kit", "program", "bank",
+    "nrpn", "nrpnn", "nrpv",
     "root", "splice", "compressor", "compressorratio", "compressorattack", "compressorrelease", "compressorgain", "limiter",
     "flanger", "flangerdepth", "flangerfeedback", "flangerdelay", "ring", "ringdepth", "pingpong", "damp", "lfosync",
 ]
@@ -296,6 +297,11 @@ CONTROL_DOCS = {
     "duckrelease": ("Dynamics", "how fast the dip recovers, in seconds (default 0.25)"),
     "fadefrom": ("Dynamics", "gain at the start of each note (a ramp with fadeto); normally set by fade_in and fade_out"),
     "fadeto": ("Dynamics", "gain at the end of each note, held afterwards"),
+    # midi
+    "nrpn": ("MIDI", "send a MIDI NRPN message as number:value, for example nrpn(\"10:64\") (each from 0 to 16383); "
+                     "it makes no sound of its own"),
+    "nrpnn": ("MIDI", "the number of an NRPN message, from 0 to 16383 (see nrpn)"),
+    "nrpv": ("MIDI", "the value of an NRPN message, from 0 to 16383 (see nrpn)"),
     # samples
     "begin": ("Samples", "where in the sample to start, as a fraction from 0 to 1"),
     "end": ("Samples", "where in the sample to stop, as a fraction from 0 to 1"),
@@ -306,8 +312,45 @@ CONTROL_DOCS = {
 }
 
 
+#: The controls that make a sound: an event with none of them (``nrpn("10:64")`` alone) is a message, not a note.
+SOUND_KEYS = ("s", "n", "note", "freq", "sound")
+
+
+def is_control_only(params: dict) -> bool:
+    """Whether an event is only a MIDI control message and plays no sound.
+
+    Parameters
+    ----------
+    params : dict
+        The controls of an event.
+
+    Returns
+    -------
+    bool
+        ``True`` when it carries an NRPN message (``nrpnn``) and none of ``s``, ``n``, ``note``, ``freq``: the synth, the piano
+        roll and the pictures leave such events out, and only the MIDI output sends them.
+
+    Examples
+    --------
+    >>> from pytidal.controls import is_control_only
+    >>> is_control_only({"nrpnn": 10, "nrpv": 64}), is_control_only({"nrpnn": 10, "nrpv": 64, "s": "sine"}), is_control_only({"s": "bd"})
+    (True, False, False)
+    """
+    return params.get("nrpnn") is not None and not any(k in params for k in SOUND_KEYS)
+
+
+def _nrpn_dict(value) -> dict:
+    """``"10:64"`` -> ``{"nrpnn": 10, "nrpv": 64}``."""
+    m = re.fullmatch(r"\s*(\d+)\s*:\s*(\d+)\s*", str(value))
+    if not m:
+        raise ValueError(f'nrpn wants "number:value" such as nrpn("10:64"), not {value!r}')
+    return {"nrpnn": int(m.group(1)), "nrpv": int(m.group(2))}
+
+
 def _control_dict(name: str, value) -> dict:
     name = _ALIASES.get(name, name)
+    if name == "nrpn":
+        return _nrpn_dict(value)
     if name == "s" and isinstance(value, str) and ":" in value:
         sound, _, idx = value.partition(":")
         try:

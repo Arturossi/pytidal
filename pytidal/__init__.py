@@ -5,7 +5,7 @@ from .pattern import (Event, Pattern, Span, arrange, bjorklund, cat, choose, cho
 from .mini import MiniError, mini
 from .controls import (CONTROL_NAMES, SCALES, as_params, controls, midi_to_freq, note_to_midi,
                        scale_degree)
-from .more import perlin, randcat, run, wchoose
+from .more import chooseCycles, choose_cycles, perlin, randcat, run, wchoose
 from .scheduler import Clock, ListSink, PrintSink, Scheduler, SchedEvent
 from .osc import SuperDirtSink
 from .midi import load_midi
@@ -59,6 +59,6 @@ __all__ = [
     "isaw", "polymeter", "pure", "rand", "reify", "saw", "seq", "sequence", "signal", "silence", "sine",
     "slowcat", "square", "stack", "steady", "timecat", "tri", "mini", "MiniError", "note_to_midi",
     "midi_to_freq", "scale_degree", "as_params", "Clock", "ListSink", "PrintSink", "Scheduler",
-    "SchedEvent", "SuperDirtSink", "load_midi", "samples", "perlin", "randcat", "run", "wchoose", "soundfont", "CONTROL_NAMES", "SCALES",
+    "SchedEvent", "SuperDirtSink", "load_midi", "samples", "perlin", "randcat", "run", "wchoose", "choose_cycles", "chooseCycles", "soundfont", "CONTROL_NAMES", "SCALES",
     *controls.keys(),
 ]

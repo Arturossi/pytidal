@@ -1,0 +1,121 @@
+"""stutWith, chooseCycles and nrpn: the last of the Tidal functions that were missing."""
+import time
+import unittest
+
+from pytidal import chooseCycles, choose_cycles, note, nrpn, s, stack
+from pytidal.audio import render_voice
+from pytidal.controls import as_params, is_control_only
+from fractions import Fraction
+
+from pytidal.midi import MidiSink, midi_bytes, nrpn_messages, nrpn_of, read_midi
+from pytidal.scheduler import SchedEvent
+from pytidal.viz import collect_notes
+from pytidal.web import roll_notes
+
+
+class FakePort:
+    def __init__(self):
+        self.sent, self.closed = [], False
+
+    def write(self, data):
+        self.sent.append(bytes(data))
+
+    def close(self):
+        self.closed = True
+
+
+def onsets(p, cycle=0):
+    return [(str(b), v) for b, v in sorted(((e.whole.begin, e.value) for e in p.first_cycle(cycle) if e.has_onset()), key=lambda x: x[0])]
+
+
+class StutWithTests(unittest.TestCase):
+    def test_each_copy_is_changed_once_more_than_the_one_before(self):
+        p = note("c3").stut_with(3, 0.25, lambda x: x.add(note(12)))
+        self.assertEqual([(t, v["note"]) for t, v in onsets(p)], [("0", 48), ("1/4", 60), ("1/2", 72)])
+
+    def test_one_copy_is_the_pattern_itself_and_camel_case_works(self):
+        self.assertEqual(onsets(note("c3 e3").stut_with(1, 0.25, lambda x: x.add(note(12)))), onsets(note("c3 e3")))
+        a = note("c3").stutWith(2, 0.125, lambda x: x.add(note(7)))
+        self.assertEqual([v["note"] for _, v in onsets(a)], [48, 55])
+
+    def test_echo_with_is_the_same_function(self):
+        f = lambda x: x.add(note(12))
+        self.assertEqual(onsets(note("c3").echo_with(3, 0.25, f)), onsets(note("c3").stut_with(3, 0.25, f)))
+
+    def test_the_count_can_be_a_pattern(self):
+        p = note("c3").stut_with("<2 3>", 0.25, lambda x: x.add(note(12)))
+        self.assertEqual(len(onsets(p, 0)), 2)
+        self.assertEqual(len(onsets(p, 1)), 3)
+
+
+class ChooseCyclesTests(unittest.TestCase):
+    def test_one_pick_per_cycle_and_the_same_every_time(self):
+        p = choose_cycles("a b", "c d", "e f")
+        for c in range(8):
+            self.assertEqual(len(p.first_cycle(c)), 2)
+            self.assertEqual([e.value for e in p.first_cycle(c)], [e.value for e in p.first_cycle(c)])
+
+    def test_every_option_turns_up_and_the_alias_exists(self):
+        self.assertIs(chooseCycles, choose_cycles)
+        seen = {onsets(choose_cycles("a", "b", "c"), c)[0][1] for c in range(40)}
+        self.assertEqual(seen, {"a", "b", "c"})
+
+
+class NrpnTests(unittest.TestCase):
+    def test_the_control_splits_into_number_and_value(self):
+        self.assertEqual([as_params(e.value) for e in nrpn("10:64").first_cycle()], [{"nrpnn": 10, "nrpv": 64}])
+        self.assertEqual(as_params(nrpn("<1:2 3:4>").first_cycle(1)[0].value), {"nrpnn": 3, "nrpv": 4})
+
+    def test_a_bad_form_says_what_it_wants(self):
+        with self.assertRaises(ValueError) as caught:
+            nrpn("10").first_cycle()
+        self.assertIn("number:value", str(caught.exception))
+
+    def test_messages_are_the_four_controllers_in_order(self):
+        self.assertEqual([tuple(m) for m in nrpn_messages(2, 130, 1000)],
+                         [(0xB2, 99, 1), (0xB2, 98, 2), (0xB2, 6, 7), (0xB2, 38, 104)])
+        self.assertEqual(nrpn_of({"nrpnn": 99999, "nrpv": -3}), (16383, 0))
+        self.assertIsNone(nrpn_of({"s": "bd"}))
+
+    def test_an_nrpn_alone_is_a_message_and_makes_no_sound(self):
+        self.assertTrue(is_control_only({"nrpnn": 1, "nrpv": 2}))
+        self.assertFalse(is_control_only({"nrpnn": 1, "nrpv": 2, "note": 60}))
+        self.assertIsNone(render_voice({"nrpnn": 1, "nrpv": 2}, 0.5, 22050))
+        self.assertEqual(collect_notes({"d1": nrpn("10:64")}, 0, 1), [])
+        self.assertEqual(roll_notes({"d1": nrpn("10:64")}, 0, 1)["notes"], [])
+
+    def test_the_sink_sends_the_message_on_its_own(self):
+        clock, port = {"t": 1000.0}, FakePort()
+        sink = MidiSink(output=port, now=lambda: clock["t"])
+        sink.handle(SchedEvent(1000.0, 0.0, 0.5, 0.5, {"nrpnn": 130, "nrpv": 1000}, "d1"))
+        end = time.time() + 2
+        while len(port.sent) < 4 and time.time() < end:
+            time.sleep(0.005)
+        sent = list(port.sent)
+        sink.close()
+        self.assertEqual([m[1:] for m in sent], [bytes([99, 1]), bytes([98, 2]), bytes([6, 7]), bytes([38, 104])])
+        self.assertFalse([m for m in sent if m[0] & 0xF0 in (0x90, 0xC0)])      # no note, no program change
+
+    def test_with_a_note_the_message_goes_just_before_it(self):
+        clock, port = {"t": 1000.0}, FakePort()
+        sink = MidiSink(output=port, now=lambda: clock["t"])
+        sink.handle(SchedEvent(1000.0, 0.0, 0.5, 0.5, {"note": 60, "s": "gm_flute", "nrpnn": 5, "nrpv": 6}, "d1"))
+        end = time.time() + 2
+        while len(port.sent) < 6 and time.time() < end:
+            time.sleep(0.005)
+        sent = list(port.sent)
+        sink.close()
+        kinds = [m[0] & 0xF0 for m in sent]
+        self.assertLess(max(i for i, k in enumerate(kinds) if k == 0xB0), kinds.index(0x90))
+
+    def test_the_midi_file_carries_the_message(self):
+        data = midi_bytes({"d1": stack(nrpn("10:64"), note("c3").s("gm_flute"))}, 1, cps=1)
+        self.assertIn(bytes([0xB0, 99, 0]), data)
+        self.assertIn(bytes([0xB0, 38, 64]), data)
+        _, tracks = read_midi(data)
+        notes = [e for _, events in tracks for e in events if e[1] == "on"]
+        self.assertEqual(len(notes), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

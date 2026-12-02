@@ -46,7 +46,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .controls import as_params
+from .controls import as_params, is_control_only
 from .mini import mark_location
 
 STATIC = Path(__file__).parent / "webui"
@@ -238,7 +238,8 @@ def highlight_call_names() -> set:
     from .lint import MINI_ONLY, NOTE_FUNCTIONS, SOUND_FUNCTIONS
 
     return (set(CONTROL_NAMES) | set(_ALIASES) | MINI_ONLY | SOUND_FUNCTIONS | NOTE_FUNCTIONS | {"scale"}
-            | {"mini", "stack", "cat", "seq", "sequence", "fastcat", "slowcat", "timecat", "randcat", "polymeter"}
+            | {"mini", "stack", "cat", "seq", "sequence", "fastcat", "slowcat", "timecat", "randcat", "polymeter",
+               "choose_cycles", "chooseCycles"}
             | {f"d{i}" for i in range(1, 13)})
 
 
@@ -355,6 +356,8 @@ def roll_notes(patterns: dict, begin: float, end: float, max_notes: int = MAX_NO
                 continue
             try:
                 params = as_params(e.value)
+                if is_control_only(params):                    # a MIDI message (nrpn), not a note
+                    continue
                 drum = drum_key(params)
                 sound = str(params.get("s", ""))
                 own = drum is None and (sound.lower() == "noise" or (
