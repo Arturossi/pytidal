@@ -46,6 +46,7 @@ from .controls import as_params, is_control_only, midi_to_freq
 
 SR = 44100
 BLOCK = 512
+RENDER_BLOCK = 2048  # offline renders: bigger blocks, far fewer Python steps, the same samples (to float rounding)
 MASTER = 3.0  # overall output level before the soft limiter (Strudel-style squared gains are quiet)
 _local = threading.local()
 
@@ -1557,8 +1558,8 @@ def _mix(own: list, triggers: list, total: int, sr: int, master: float, limit: b
         for item in triggers:
             mixer.add_trigger(item[0] + offset, item[1])
     out = np.zeros((total, 2), dtype=np.float32)
-    for i in range(0, total, BLOCK):
-        n = min(BLOCK, total - i)
+    for i in range(0, total, RENDER_BLOCK):
+        n = min(RENDER_BLOCK, total - i)
         out[i:i + n] = mixer.process(n)
     return out
 
