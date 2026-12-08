@@ -413,17 +413,17 @@ the window stops the music and quits, and asks first if the code is not saved. F
 The window uses Microsoft Edge WebView2, which comes with Windows 11. Ableton Link is not in the build (it is GPL). The
 app is not signed, so Windows may warn the first time you run a copy from another computer.
 
-### Builds for Windows, macOS and Linux
+### Builds for Windows and macOS
 
-GitHub builds the app for all three (`.github/workflows/app.yml`) when the app's files change, when you press *Run
+GitHub builds the app for both (`.github/workflows/app.yml`) when the app's files change, when you press *Run
 workflow* on the Actions page, or when you push a version tag. Download them from the run's *Artifacts* (you need to be
 signed in to GitHub). A tag such as `v0.1.0` also collects them in a **draft** release, which only you see until you
 publish it.
 
 Each build is started once to check that the window loads a song and plays through it; the sound itself is not checked.
 The macOS build is for Apple Silicon and is not signed, so macOS blocks it until you allow it in *System Settings,
-Privacy & Security*. The Linux build draws its window with PySide6 (LGPL), is much larger, and needs PortAudio
-(`sudo apt install libportaudio2`) or PulseAudio for sound.
+Privacy & Security*.
+There is no Linux build for now: on Linux, run from the sources (`python -m pytidal ... --gui`).
 
 ## License
 

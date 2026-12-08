@@ -28,43 +28,25 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: windows, os: windows-latest, extra: "", archive: pytidal-windows.zip }
-          - { name: macos-arm64, os: macos-latest, extra: "", archive: pytidal-macos-arm64.zip }
-          # PySide6 (LGPL) draws the window on Linux; PyQt would put GPL terms on the program
-          - { name: linux, os: ubuntu-latest, extra: "PySide6 qtpy", archive: pytidal-linux.tar.gz }
+          - { name: windows, os: windows-latest, archive: pytidal-windows.zip }
+          - { name: macos-arm64, os: macos-latest, archive: pytidal-macos-arm64.zip }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - name: System libraries
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libportaudio2 xvfb libegl1 libgl1 libnss3 libasound2t64 libxkbcommon-x11-0 libxkbfile1 \
-            libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libxcb-xinerama0 libxcomposite1 libxdamage1 \
-            libxrandr2 libxtst6
       - name: Install
-        run: python -m pip install pyinstaller "pywebview>=6" numpy sounddevice soundfile mido python-rtmidi ${{ matrix.extra }}
+        run: python -m pip install pyinstaller "pywebview>=6" numpy sounddevice soundfile mido python-rtmidi
       - name: Build
         run: python scripts/build_app.py
       - name: Start it once
-        if: runner.os != 'Linux'
         run: python scripts/smoke_app.py
-      - name: Start it once (virtual screen)
-        if: runner.os == 'Linux'
-        env:
-          QTWEBENGINE_CHROMIUM_FLAGS: --no-sandbox   # the build machine does not allow the sandbox
-        run: xvfb-run -a python scripts/smoke_app.py
       - name: Pack (Windows)
         if: runner.os == 'Windows'
         run: Compress-Archive -Path dist/pytidal -DestinationPath ${{ matrix.archive }}
       - name: Pack (macOS)
         if: runner.os == 'macOS'
         run: ditto -c -k --keepParent dist/pytidal.app ${{ matrix.archive }}
-      - name: Pack (Linux)
-        if: runner.os == 'Linux'
-        run: tar -czf ${{ matrix.archive }} -C dist pytidal
       - uses: actions/upload-artifact@v7
         with:
           name: pytidal-${{ matrix.name }}

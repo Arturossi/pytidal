@@ -10,7 +10,7 @@ from importlib import metadata
 from pathlib import Path
 
 #: The packages the app is built from; what they need at run time is followed from here.
-ROOTS = ["numpy", "sounddevice", "soundfile", "mido", "python-rtmidi", "pywebview", "PySide6", "qtpy"]
+ROOTS = ["numpy", "sounddevice", "soundfile", "mido", "python-rtmidi", "pywebview"]
 #: Only their start-up code ends up in the app, not what they need for building.
 BUILDERS = ["pyinstaller", "pyinstaller-hooks-contrib"]
 LICENSE_NAMES = ("LICEN", "COPYING", "NOTICE")
@@ -87,11 +87,6 @@ def build_notices() -> str:
     section("PortAudio", PORTAUDIO)
     if sys.platform == "win32":
         section("Microsoft Edge WebView2", WEBVIEW2)
-    if any(dist.metadata["Name"].lower().startswith("pyside6") for dist in packages):
-        found = [Path("/usr/share/common-licenses") / name for name in ("LGPL-3", "GPL-3")]
-        text = "\n\n".join(path.read_text(encoding="utf-8") for path in found if path.is_file())
-        section("Qt and PySide6 (GNU LGPL version 3; source: https://code.qt.io/)",
-                text or "https://www.gnu.org/licenses/lgpl-3.0.html")
     return "\n\n\n".join(parts) + "\n"
 
 
