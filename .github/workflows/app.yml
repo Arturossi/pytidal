@@ -1,0 +1,85 @@
+name: app
+
+# Builds the desktop app on each system and starts it once to check it. Download the results from the run's "Artifacts".
+# Pushing a tag such as v0.1.0 also puts them in a DRAFT release: nothing is public until you publish it yourself.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+    branches: [main]
+    paths:
+      - .github/workflows/app.yml
+      - scripts/app_main.py
+      - scripts/build_app.py
+      - scripts/smoke_app.py
+      - pytidal/app.py
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: windows, os: windows-latest, extra: "", archive: pytidal-windows.zip }
+          - { name: macos-arm64, os: macos-latest, extra: "", archive: pytidal-macos-arm64.zip }
+          # PySide6 (LGPL) draws the window on Linux; PyQt would put GPL terms on the program
+          - { name: linux, os: ubuntu-latest, extra: "PySide6 qtpy", archive: pytidal-linux.tar.gz }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: System libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libportaudio2 xvfb libegl1 libgl1 libnss3 libasound2t64 libxkbcommon-x11-0 libxkbfile1 \
+            libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libxcb-xinerama0 libxcomposite1 libxdamage1 \
+            libxrandr2 libxtst6
+      - name: Install
+        run: python -m pip install pyinstaller "pywebview>=6" numpy sounddevice soundfile mido python-rtmidi ${{ matrix.extra }}
+      - name: Build
+        run: python scripts/build_app.py
+      - name: Start it once
+        if: runner.os != 'Linux'
+        run: python scripts/smoke_app.py
+      - name: Start it once (virtual screen)
+        if: runner.os == 'Linux'
+        env:
+          QTWEBENGINE_CHROMIUM_FLAGS: --no-sandbox   # the build machine does not allow the sandbox
+        run: xvfb-run -a python scripts/smoke_app.py
+      - name: Pack (Windows)
+        if: runner.os == 'Windows'
+        run: Compress-Archive -Path dist/pytidal -DestinationPath ${{ matrix.archive }}
+      - name: Pack (macOS)
+        if: runner.os == 'macOS'
+        run: ditto -c -k --keepParent dist/pytidal.app ${{ matrix.archive }}
+      - name: Pack (Linux)
+        if: runner.os == 'Linux'
+        run: tar -czf ${{ matrix.archive }} -C dist pytidal
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pytidal-${{ matrix.name }}
+          path: ${{ matrix.archive }}
+
+  draft-release:
+    name: draft release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          merge-multiple: true
+      - name: Create the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" pytidal-* --repo "$GITHUB_REPOSITORY" --draft --title "$GITHUB_REF_NAME" --generate-notes
