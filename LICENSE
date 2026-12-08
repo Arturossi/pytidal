@@ -1,0 +1,20 @@
+pytidal
+
+Copyright (c) 2026 Arturossi. All rights reserved.
+
+No permission is granted to use, copy, modify, merge, publish, distribute, sublicense or sell this software, its source
+code, its documentation or its example songs, in whole or in part, without prior written permission from the copyright
+holder. To ask for permission, open an issue at https://github.com/Arturossi/pytidal.
+
+Exceptions that this notice does not take away:
+
+* Rights that GitHub's Terms of Service give other GitHub users for a public repository (viewing it and forking it on
+  GitHub).
+* Third-party software that comes with pytidal or its builds stays under its own license, listed in
+  THIRD_PARTY_NOTICES.txt in each build. Nothing here limits the rights those licenses give you over those parts,
+  including, for parts under the GNU Lesser General Public License, replacing them and reverse engineering as far as
+  needed to debug such changes.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE COPYRIGHT
+HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY ARISING FROM THE SOFTWARE OR ITS USE.

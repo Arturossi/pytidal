@@ -425,6 +425,12 @@ The macOS build is for Apple Silicon and is not signed, so macOS blocks it until
 Privacy & Security*. The Linux build draws its window with PySide6 (LGPL), is much larger, and needs PortAudio
 (`sudo apt install libportaudio2`) or PulseAudio for sound.
 
+## License
+
+Copyright (c) 2026 Arturossi. **All rights reserved**: using, changing or distributing pytidal needs written permission,
+see [LICENSE](LICENSE). Third-party parts keep their own licenses; each build of the app lists them in
+`THIRD_PARTY_NOTICES.txt`.
+
 ## Known limits
 
 - Live playback (`--sink audio` / `pulse`) has run on a real output device and in WSL without errors, but nobody

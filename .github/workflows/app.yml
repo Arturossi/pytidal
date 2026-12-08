@@ -11,6 +11,8 @@ on:
       - .github/workflows/app.yml
       - scripts/app_main.py
       - scripts/build_app.py
+      - scripts/notices.py
+      - LICENSE
       - scripts/smoke_app.py
       - pytidal/app.py
 
