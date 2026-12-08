@@ -18,5 +18,6 @@ listen/
 build/
 dist/
 .venv/
+.venv-build/
 *.mid
 *.mix.json

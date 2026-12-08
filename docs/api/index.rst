@@ -27,6 +27,7 @@ they come from.
    samples
    osc
    midi
+   linksync
 
 .. toctree::
    :maxdepth: 1
@@ -45,4 +46,5 @@ they come from.
    doctor
    lint
    web
+   app
    rolledit

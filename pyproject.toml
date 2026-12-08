@@ -13,6 +13,7 @@ dependencies = ["numpy"]
 live = ["sounddevice"]
 export = ["soundfile"]
 link = ["LinkPython-extern"]
+app = ["pywebview", "sounddevice"]
 docs = ["sphinx>=7", "furo", "myst-parser"]
 
 [project.scripts]

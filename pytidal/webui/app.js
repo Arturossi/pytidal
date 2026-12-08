@@ -1705,5 +1705,6 @@ document.addEventListener("keydown", (e) => {
   if (e.key === " " && !e.ctrlKey) { e.preventDefault(); $("btn-play").click(); }
 });
 window.PYTIDAL_DEBUG = { S, analyze, completions, tokenize, currentBlock, caretPixel };
+window.pytidalUnsaved = () => S.dirty;   // the desktop app asks before closing while this is true
 start();
 })();
