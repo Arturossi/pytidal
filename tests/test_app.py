@@ -1,4 +1,5 @@
 """The desktop app's own logic (the window itself is checked on a build with ``pytidal.exe --smoke``)."""
+import builtins
 import json
 import tempfile
 import unittest
@@ -48,6 +49,24 @@ class AppFolderTests(unittest.TestCase):
         self.assertEqual(app.read_settings(self.home), {})
         with mock.patch.dict("os.environ", {"PYTIDAL_HOME": str(self.home)}):
             self.assertEqual(app.home_folder(), self.home)
+
+
+class BrokenSoundTests(unittest.TestCase):
+    def test_a_portaudio_that_cannot_start_is_reported_like_a_missing_one(self):
+        """On Linux without a sound server, importing sounddevice itself raises PortAudio's own error."""
+        from pytidal import audio, doctor
+
+        real = builtins.__import__
+
+        def broken(name, *args, **kwargs):
+            if name == "sounddevice":
+                raise type("PortAudioError", (Exception,), {})("cannot connect to server")
+            return real(name, *args, **kwargs)
+
+        with mock.patch("builtins.__import__", broken):
+            with self.assertRaisesRegex(RuntimeError, "could not start"):
+                audio.LiveAudioSink()
+            self.assertIn("could not start", str(doctor.check_live_audio()))
 
 
 if __name__ == "__main__":

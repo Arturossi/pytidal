@@ -13,7 +13,7 @@ beat to exporting seamless game loops, with every command explained and every ex
 
 ```powershell
 cd E:\Desktop\oka\pytidal
-python -m unittest discover -s tests -t .      # 924 tests (the export tests need `soundfile`, the real-soundfont ones need a font; they skip without)
+python -m unittest discover -s tests -t .      # 925 tests (the export tests need `soundfile`, the real-soundfont ones need a font; they skip without)
 python scripts/check.py                       # tests in parallel (about 35 s), pyflakes and the docs build; --serial, --fast
 python -m pytidal --doctor                     # what is installed and what is missing, with the fix for each
 python -m pytidal                              # REPL, prints events
@@ -394,7 +394,7 @@ python -m sphinx -b html docs docs/_build/html    # then open docs/_build/html/i
 `help(pytidal.Pattern.every)` in a Python session shows the same text. The test `tests/test_docstrings.py` fails when
 a new public item has no docstring or its parameters are not described.
 
-## Desktop app (Windows)
+## Desktop app
 
 The browser view in a window of its own, with no Python needed to run it. Build it once:
 
@@ -412,6 +412,18 @@ the window stops the music and quits, and asks first if the code is not saved. F
 
 The window uses Microsoft Edge WebView2, which comes with Windows 11. Ableton Link is not in the build (it is GPL). The
 app is not signed, so Windows may warn the first time you run a copy from another computer.
+
+### Builds for Windows, macOS and Linux
+
+GitHub builds the app for all three (`.github/workflows/app.yml`) when the app's files change, when you press *Run
+workflow* on the Actions page, or when you push a version tag. Download them from the run's *Artifacts* (you need to be
+signed in to GitHub). A tag such as `v0.1.0` also collects them in a **draft** release, which only you see until you
+publish it.
+
+Each build is started once to check that the window loads a song and plays through it; the sound itself is not checked.
+The macOS build is for Apple Silicon and is not signed, so macOS blocks it until you allow it in *System Settings,
+Privacy & Security*. The Linux build draws its window with PySide6 (LGPL), is much larger, and needs PortAudio
+(`sudo apt install libportaudio2`) or PulseAudio for sound.
 
 ## Known limits
 

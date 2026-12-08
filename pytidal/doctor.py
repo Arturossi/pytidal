@@ -74,6 +74,9 @@ def check_live_audio() -> list:
     except OSError as err:
         rows.append(_row("live audio: sounddevice", WARN, f"installed, but PortAudio is missing ({err})",
                          "Linux or WSL: sudo apt install libportaudio2"))
+    except Exception as err:                       # PortAudio is there but cannot start
+        rows.append(_row("live audio: sounddevice", WARN, f"installed, but PortAudio could not start ({err})",
+                         "check that your sound server (PulseAudio or PipeWire) is running"))
     else:
         try:
             device = sounddevice.query_devices(kind="output")

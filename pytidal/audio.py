@@ -1880,6 +1880,8 @@ class LiveAudioSink:
                 "On Debian/Ubuntu/WSL: sudo apt install libportaudio2  "
                 "(WSL also needs working sound via WSLg/PulseAudio; on Windows run it from Windows Python instead)."
             ) from e
+        except Exception as e:  # PortAudio is there but cannot start, e.g. its sound server is not running
+            raise RuntimeError(f"PortAudio could not start ({e})") from e
         import time
 
         self.sr = sr

@@ -41,7 +41,7 @@ def main() -> int:
     if code == 0:
         folder = ROOT / "dist" / "pytidal"
         size = sum(f.stat().st_size for f in folder.rglob("*") if f.is_file())
-        print(f"\nbuilt {folder} ({size / 1e6:.0f} MB); start it with pytidal.exe")
+        print(f"\nbuilt {folder} ({size / 1e6:.0f} MB)")
     return code
 
 
