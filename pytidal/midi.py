@@ -515,7 +515,10 @@ class _Mido:
             raise RuntimeError("live MIDI output needs the mido package (pip install mido python-rtmidi); "
                                "on Windows it works without") from err
         self.mido = mido
-        names = mido.get_output_names()
+        try:
+            names = mido.get_output_names()
+        except Exception as err:                   # e.g. Linux without the ALSA sequencer
+            raise RuntimeError(f"the MIDI system could not be opened ({err})") from err
         if not names:
             raise RuntimeError("no MIDI output devices found")
         if port:
@@ -976,7 +979,10 @@ def input_names() -> list:
         import mido
     except ImportError as err:
         raise RuntimeError("reading a MIDI keyboard needs the mido package (pip install mido python-rtmidi)") from err
-    names = list(mido.get_input_names())
+    try:
+        names = list(mido.get_input_names())
+    except Exception as err:                       # e.g. Linux without the ALSA sequencer: rtmidi raises its own errors
+        raise RuntimeError(f"the MIDI system could not be opened ({err})") from err
     if not names:
         raise RuntimeError("no MIDI input devices found")
     return names

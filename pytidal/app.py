@@ -218,7 +218,7 @@ def _smoke_test(window, sched, report: str) -> None:
     found = {"loaded": False}
     try:
         for _ in range(60):
-            if window.evaluate_js("!!window.pytidalUnsaved && document.getElementById('filename').textContent"):
+            if window.evaluate_js("!!(window.PYTIDAL_DEBUG && PYTIDAL_DEBUG.S.st && document.getElementById('filename').textContent)"):
                 break
             time.sleep(0.5)
         found["loaded"] = True
@@ -228,7 +228,11 @@ def _smoke_test(window, sched, report: str) -> None:
         if mixer is not None:
             mixer.master = 0.0                             # check that it plays without making a noise
         window.evaluate_js("document.getElementById('btn-play').click()")
-        time.sleep(2.5)
+        for _ in range(40):                                # a slow machine may take a while to start
+            time.sleep(0.5)
+            if sched.position() >= 1:
+                break
+        found["page_has_state"] = window.evaluate_js("!!PYTIDAL_DEBUG.S.st")
         found["position"] = float(sched.position())
         found["playing"] = not sched.paused
         found["sink"] = type(sched.sink).__name__

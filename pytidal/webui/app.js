@@ -893,7 +893,7 @@ const fmt = (sec) => { sec = Math.max(0, sec); const m = Math.floor(sec / 60), s
 async function transport(action, cycle, end) {
   try { const st = await api("/api/transport", { action, cycle, end }); applyState(st); } catch (e) { log(e.message, "error"); }
 }
-$("btn-play").onclick = () => transport(S.st && S.st.paused ? "play" : "pause");
+$("btn-play").onclick = () => transport(S.st && !S.st.paused ? "pause" : "play");   // before the first state arrives, a press means play
 $("btn-stop").onclick = () => transport("stop");
 $("btn-run-block").onclick = runBlock;
 $("btn-run-all").onclick = runAll;

@@ -69,5 +69,17 @@ class BrokenSoundTests(unittest.TestCase):
             self.assertIn("could not start", str(doctor.check_live_audio()))
 
 
+class BrokenMidiTests(unittest.TestCase):
+    def test_a_midi_system_that_cannot_be_opened_is_a_plain_error(self):
+        from pytidal import midi
+
+        def refuse():
+            raise SystemError("error creating ALSA sequencer client object")
+
+        with mock.patch.dict("sys.modules", {"mido": mock.Mock(get_input_names=refuse)}):
+            with self.assertRaisesRegex(RuntimeError, "could not be opened"):
+                midi.input_names()
+
+
 if __name__ == "__main__":
     unittest.main()
