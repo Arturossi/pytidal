@@ -15,7 +15,9 @@ DIST = Path(__file__).resolve().parent.parent / "dist"
 
 
 def program() -> Path:
-    """The built executable for this system."""
+    """The executable to check: the one in ``PYTIDAL_EXE`` (an installed copy), else the built one for this system."""
+    if os.environ.get("PYTIDAL_EXE"):
+        return Path(os.environ["PYTIDAL_EXE"])
     if sys.platform == "win32":
         return DIST / "pytidal" / "pytidal.exe"
     if sys.platform == "darwin":

@@ -12,6 +12,9 @@ on:
       - scripts/app_main.py
       - scripts/build_app.py
       - scripts/notices.py
+      - scripts/build_installer.py
+      - scripts/test_installer.py
+      - installer/**
       - LICENSE
       - assets/**
       - pytidal/__init__.py
@@ -54,6 +57,14 @@ jobs:
       - name: Pack (Windows)
         if: runner.os == 'Windows'
         run: Compress-Archive -Path dist/pytidal -DestinationPath ${{ matrix.archive }}
+      - name: Windows installer
+        if: runner.os == 'Windows'
+        run: |
+          if (-not (Get-Command ISCC -ErrorAction SilentlyContinue) -and -not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+          python scripts/build_installer.py
+      - name: Install it, start it, uninstall it
+        if: runner.os == 'Windows'
+        run: python scripts/test_installer.py
       - name: Pack (macOS)
         if: runner.os == 'macOS'
         run: ditto -c -k --keepParent dist/pytidal.app ${{ matrix.archive }}
@@ -61,6 +72,11 @@ jobs:
         with:
           name: pytidal-${{ matrix.name }}
           path: ${{ matrix.archive }}
+      - uses: actions/upload-artifact@v7
+        if: runner.os == 'Windows'
+        with:
+          name: pytidal-windows-installer
+          path: dist/pytidal-setup-*.exe
 
   draft-release:
     name: draft release

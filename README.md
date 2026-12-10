@@ -413,6 +413,15 @@ the window stops the music and quits, and asks first if the code is not saved. F
 The window uses Microsoft Edge WebView2, which comes with Windows 11. Ableton Link is not in the build (it is GPL). The
 app is not signed, so Windows may warn the first time you run a copy from another computer.
 
+### Windows installer
+
+`pytidal-setup-<version>.exe` installs for the current user (no administrator needed), adds a Start menu entry, an
+optional desktop shortcut and an uninstaller, and updates an older install in place. Your songs stay in
+`Documents\pytidal`, so uninstalling never touches them. GitHub builds it and tests it on every build: it installs it
+quietly, starts the installed app once, and uninstalls it. To build it yourself, install
+[Inno Setup 6](https://jrsoftware.org/isinfo.php), build the app, then run `python scripts/build_installer.py`. It is not
+signed, so Windows SmartScreen may ask you to click *More info, Run anyway* the first time.
+
 ### Version and icon
 
 The version lives in one place, `__version__` in `pytidal/__init__.py`. It shows in the page's top bar, the window title,
