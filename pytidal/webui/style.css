@@ -21,6 +21,7 @@ input:focus, textarea:focus { outline: 1px solid var(--accent); }
 
 #bar { display: flex; align-items: center; gap: 10px; padding: 6px 10px; background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
 .brand { font-weight: 700; letter-spacing: .5px; color: var(--accent); }
+.brand small { font-weight: 400; color: var(--dim); letter-spacing: 0; margin-left: 2px; }
 .transport { display: flex; gap: 4px; }
 .transport button { min-width: 34px; font-size: 15px; }
 #btn-play.playing { background: var(--ok); border-color: var(--ok); color: #07210f; }

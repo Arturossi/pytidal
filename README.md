@@ -13,7 +13,7 @@ beat to exporting seamless game loops, with every command explained and every ex
 
 ```powershell
 cd E:\Desktop\oka\pytidal
-python -m unittest discover -s tests -t .      # 926 tests (the export tests need `soundfile`, the real-soundfont ones need a font; they skip without)
+python -m unittest discover -s tests -t .      # 928 tests (the export tests need `soundfile`, the real-soundfont ones need a font; they skip without)
 python scripts/check.py                       # tests in parallel (about 35 s), pyflakes and the docs build; --serial, --fast
 python -m pytidal --doctor                     # what is installed and what is missing, with the fix for each
 python -m pytidal                              # REPL, prints events
@@ -412,6 +412,15 @@ the window stops the music and quits, and asks first if the code is not saved. F
 
 The window uses Microsoft Edge WebView2, which comes with Windows 11. Ableton Link is not in the build (it is GPL). The
 app is not signed, so Windows may warn the first time you run a copy from another computer.
+
+### Version and icon
+
+The version lives in one place, `__version__` in `pytidal/__init__.py`. It shows in the page's top bar, the window title,
+the exe's Properties (Windows) and `python -m pytidal --version`. For a release, change it there, commit, then push a tag
+with the same number (`v0.2.0` for `0.2.0`); the build refuses a tag that does not match.
+
+The icon (a sine wave with notes on it) is drawn by `scripts/make_icon.py` (needs `pip install Pillow`, only to change it);
+the results are in `assets/` and `pytidal/webui/icon.png`.
 
 ### Builds for Windows and macOS
 

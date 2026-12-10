@@ -1,4 +1,6 @@
 """pytidal: TidalCycles / Strudel-style live-coding patterns in Python."""
+__version__ = "0.1.0"   # the one place the version lives: the package, the app, its window and the builds read it
+
 from .pattern import (Event, Pattern, Span, arrange, bjorklund, cat, choose, choose_by, cosine, fastcat, irand,
                       isaw, polymeter, pure, rand, reify, saw, seq, sequence, signal, silence, sine,
                       slowcat, square, stack, steady, timecat, tri)

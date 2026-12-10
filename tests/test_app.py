@@ -81,5 +81,30 @@ class BrokenMidiTests(unittest.TestCase):
                 midi.input_names()
 
 
+class VersionAndIconTests(unittest.TestCase):
+    def test_the_version_is_shown_by_the_command_line_and_the_page(self):
+        import contextlib
+        import io
+
+        import pytidal
+        from pytidal import repl, web
+
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
+            repl.main(["--version"])
+        self.assertEqual(out.getvalue().strip(), f"pytidal {pytidal.__version__}")
+        self.assertIn("__VERSION__", (web.STATIC / "index.html").read_text(encoding="utf-8"))
+        self.assertRegex(pytidal.__version__, r"^\d+\.\d+\.\d+$")
+
+    def test_the_icon_files_exist_and_the_page_serves_its_icon(self):
+        from pytidal import web
+
+        root = Path(web.__file__).resolve().parent.parent
+        self.assertEqual((web.STATIC / "icon.png").read_bytes()[:8], b"\x89PNG\r\n\x1a\n")
+        self.assertEqual((root / "assets" / "icon.ico").read_bytes()[:4], b"\x00\x00\x01\x00")
+        self.assertTrue((root / "assets" / "icon.icns").read_bytes().startswith(b"icns"))
+        self.assertIn('href="/icon.png"', (web.STATIC / "index.html").read_text(encoding="utf-8"))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -17,6 +17,8 @@ import signal
 import time
 import traceback
 
+from . import __version__
+
 
 def make_sink(name: str, midi_port: str | None = None, midi_clock: bool = False):
     """Make the output that notes are sent to.
@@ -191,6 +193,7 @@ def main(argv=None) -> int:
                     help="listen to a MIDI controller (part of its name; the first when omitted) so cc(74) and the like follow its knobs")
     ap.add_argument("--midi-clock-in", nargs="?", const="", metavar="NAME",
                     help="follow the tempo and Start/Stop of other MIDI gear (part of its name; the first when omitted)")
+    ap.add_argument("--version", action="version", version=f"pytidal {__version__}")
     ap.add_argument("--keep-playing", action="store_true",
                     help="with --gui: keep playing after the browser window is closed (by default it pauses after 5 seconds)")
     ap.add_argument("--link", action="store_true",

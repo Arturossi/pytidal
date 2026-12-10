@@ -5,6 +5,7 @@ device the app plays to its log instead, so this does not check the sound.
 """
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -22,6 +23,12 @@ def program() -> Path:
     return DIST / "pytidal" / "pytidal"
 
 
+def version() -> str:
+    """The version written in the package."""
+    text = (DIST.parent / "pytidal" / "__init__.py").read_text(encoding="utf-8")
+    return re.search(r'__version__ = "([^"]+)"', text).group(1)
+
+
 def problems(found: dict) -> list:
     """What is wrong with the app's report, if anything."""
     wrong = []
@@ -31,6 +38,8 @@ def problems(found: dict) -> list:
         wrong.append("the page did not load a song")
     if not found.get("playing") or not found.get("position"):
         wrong.append("the song did not advance")
+    if found.get("version") != version():
+        wrong.append(f"the page shows version {found.get('version')!r}, not {version()!r}")
     if found.get("ogg") is not True:
         wrong.append("Ogg export is missing")
     return wrong

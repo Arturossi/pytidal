@@ -11,6 +11,7 @@ Ableton Link is left out on purpose: it is GPL, and bundling it would put those 
 Build on the system the app is for; a Windows build runs only on Windows.
 """
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -32,6 +33,31 @@ def legal_files() -> list:
     return [folder / "LICENSE.txt", folder / "THIRD_PARTY_NOTICES.txt"]
 
 
+def version() -> str:
+    """The version written in the package."""
+    return re.search(r'__version__ = "([^"]+)"', (ROOT / "pytidal" / "__init__.py").read_text(encoding="utf-8")).group(1)
+
+
+def windows_version_file() -> Path:
+    """What Windows shows under the exe's Properties, Details: name, version and copyright."""
+    from PyInstaller.utils.win32.versioninfo import (FixedFileInfo, StringFileInfo, StringStruct, StringTable, VarFileInfo,
+                                                      VarStruct, VSVersionInfo)
+
+    numbers = [int(part) for part in version().split(".")[:3]] + [0] * 4
+    numbers = tuple(numbers[:4])
+    info = VSVersionInfo(
+        ffi=FixedFileInfo(filevers=numbers, prodvers=numbers, mask=0x3F, flags=0x0, OS=0x40004, fileType=0x1, subtype=0x0),
+        kids=[StringFileInfo([StringTable("040904B0", [
+            StringStruct("CompanyName", "Arturossi"), StringStruct("FileDescription", "pytidal live coding"),
+            StringStruct("FileVersion", version()), StringStruct("InternalName", "pytidal"),
+            StringStruct("LegalCopyright", "Copyright (c) 2026 Arturossi. All rights reserved."),
+            StringStruct("OriginalFilename", "pytidal.exe"), StringStruct("ProductName", "pytidal"),
+            StringStruct("ProductVersion", version())])]), VarFileInfo([VarStruct("Translation", [1033, 1200])])])
+    path = ROOT / "build" / "version_info.txt"
+    path.write_text(str(info), encoding="utf-8")
+    return path
+
+
 def command() -> list:
     """The PyInstaller command line for this project."""
     data = [(ROOT / "pytidal" / "webui", "pytidal/webui"), (ROOT / "docs" / "GUIDE.md", "docs"),
@@ -41,6 +67,10 @@ def command() -> list:
             "--paths", str(ROOT), "--specpath", str(ROOT / "build"), "--workpath", str(ROOT / "build"),
             "--distpath", str(ROOT / "dist"), "--collect-submodules", "pytidal", "--exclude-module", "link",
             "--exclude-module", "tkinter", "--hidden-import", "mido.backends.rtmidi"]
+    if sys.platform == "win32":
+        args += ["--icon", str(ROOT / "assets" / "icon.ico"), "--version-file", str(windows_version_file())]
+    elif sys.platform == "darwin":
+        args += ["--icon", str(ROOT / "assets" / "icon.icns"), "--osx-bundle-identifier", "io.github.arturossi.pytidal"]
     for source, target in data:
         args += ["--add-data", f"{source}{os.pathsep}{target}"]
     for module in FOR_SONGS:

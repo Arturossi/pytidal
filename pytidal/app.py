@@ -14,6 +14,8 @@ import threading
 import time
 from pathlib import Path
 
+from . import __version__
+
 #: Where the files that come with the program are: next to the package in the sources, inside the bundle when packaged.
 RESOURCES = Path(__file__).resolve().parent.parent
 FIRST_SONG = "my song.py"
@@ -236,6 +238,7 @@ def _smoke_test(window, sched, report: str) -> None:
         found["position"] = float(sched.position())
         found["playing"] = not sched.paused
         found["sink"] = type(sched.sink).__name__
+        found["version"] = window.evaluate_js("document.querySelector('.brand small').textContent")
         found["connection"] = window.evaluate_js("document.getElementById('conn').className")
         found.update(_extras())
     except Exception as err:                               # noqa: BLE001
@@ -280,7 +283,7 @@ def main(argv: list | None = None) -> int:
     sched, gui, link = make_session(song)
     closed = threading.Event()
     try:
-        window = webview.create_window("pytidal", link, width=1400, height=900, min_size=(900, 600))
+        window = webview.create_window(f"pytidal {__version__}", link, width=1400, height=900, min_size=(900, 600))
         window.events.closed += closed.set
 
         def after_start():

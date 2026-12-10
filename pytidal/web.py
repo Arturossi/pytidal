@@ -46,6 +46,8 @@ from pathlib import Path
 
 import numpy as np
 
+from . import __version__
+
 from .controls import as_params, is_control_only
 from .mini import mark_location
 
@@ -1886,12 +1888,13 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             if route in ("/", "/index.html"):
                 if not self._guard(query):
                     return
-                page = (STATIC / "index.html").read_text(encoding="utf-8").replace("__TOKEN__", self.owner.token)
+                page = (STATIC / "index.html").read_text(encoding="utf-8").replace("__TOKEN__", self.owner.token).replace("__VERSION__", __version__)
                 return self._send(200, page.encode("utf-8"), "text/html; charset=utf-8")
-            if route in ("/app.js", "/style.css"):
+            if route in ("/app.js", "/style.css", "/icon.png"):
                 if not self._guard(query, need_token=False):
                     return
-                kind = "application/javascript; charset=utf-8" if route.endswith(".js") else "text/css; charset=utf-8"
+                kind = {".js": "application/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
+                        ".png": "image/png"}[route[route.rindex("."):]]
                 return self._send(200, (STATIC / route[1:]).read_bytes(), kind)
             if not route.startswith("/api/"):
                 return self._fail(404, "not found")
