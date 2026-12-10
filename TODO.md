@@ -76,13 +76,13 @@ Add as your songs need them. Each Strudel song you port will show the real gaps.
       pinkyupdown, thumbup, thumbupdown). Not done: a random mode.
 - [x] Your own samples, `slice`, `splice`, `bank`, `cut`, `begin`/`end`. `chop`, `striate` and `loopAt` are done
       (`loopAt` fits the sample to its event with the splice flag, so there is no `unit("c")`). `accelerate` slides the pitch of
-      samples, drums and synth sounds. Not done: a sample library to download.
+      samples, drums and synth sounds. `samples("github:user/repo")` and `samples("https://.../strudel.json")` download a pack to a cache (none is bundled).
 - [x] `nrpn`, `stutWith`, `chooseCycles` (also `echoWith`). `--midi-clock` sends MIDI clock, start, stop and song position.
 
 ## Known limits already documented (see README)
 
 - Live audio has been tested to run, but nobody has listened to the timing by ear.
-- No bundled samples: sounds are the synth, a soundfont, or your own folders.
+- No bundled samples: sounds are the synth, a soundfont, your own folders, or a pack you choose to download.
 
 ## Licensing reminders
 

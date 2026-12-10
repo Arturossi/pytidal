@@ -254,6 +254,27 @@ s("vocal").begin(0.25).end(0.5).speed(-1)  # the middle quarter, backwards
 s("pad").note("c3 e3 g3").root(60)         # pitched: a note plays the sample at its own pitch when it equals `root`
 ```
 
+### Downloading a sample pack
+
+pytidal ships no samples, but `samples()` can fetch a pack from the internet once and keep it in a cache folder:
+
+```python
+# no-run
+samples("github:user/their-pack")                         # a public GitHub repository: a folder per sound
+samples("github:user/their-pack/main", only=["bd", "sn"])  # just some of the sounds, from a named branch
+samples("https://example.com/pack/strudel.json")          # or a Strudel-style list: {"_base": "...", "bd": ["bd/1.wav"]}
+```
+
+- The layout in the repository is the same as for your own folders: each top-level folder is a sound and the audio
+  files in it are its numbered takes. Only audio files are downloaded, and nothing downloaded is ever run.
+- Files that are already in the cache are not fetched again, and with no network the earlier download is used. The
+  cache is `%LOCALAPPDATA%\pytidal\samples` on Windows and `~/.cache/pytidal/samples` elsewhere (set `PYTIDAL_CACHE` to
+  change it); delete the folder to start over.
+- It refuses to fetch more than 300 MB at once (`max_mb=` changes that), so `only=[...]` is the way to take a part of a big
+  pack. Only `https://` addresses are used.
+- **Licences:** the pack's licence is between you and its author. pytidal does not check it, so make sure you may use
+  the sounds the way you intend to, especially before sharing a song or a recording that contains them.
+
 WAV files need nothing extra; flac, ogg and mp3 need `pip install soundfile`. Samples are cached, converted to the
 song's sample rate once, and override a built-in drum with the same name (a `bd` folder replaces the synth kick).
 
@@ -1572,7 +1593,7 @@ The main functions:
 | `play(pattern, cycles, cps)` | render and play with the OS player |
 | `check_loop(audio, sr)` | measure a loop's seam: `.ok`, `.click`, `.level_jump`, `.describe()` |
 | `soundfont(path, normalize=True, stereo=True)` | load a `.sf2` or `.sf3` soundfont (`None` unloads) |
-| `samples(folder)` | register your own sounds (`None` forgets them) |
+| `samples(folder)` | register your own sounds, or download a pack with `"github:user/repo"` (`None` forgets them) |
 | `load_midi(path_or_bytes, loop=True, grid=None)` | a MIDI file as patterns: `.tracks`, `.cps`, `.length` |
 | `write_midi(path, tracks, cycles, cps)` | write a MIDI file; returns the note count (`pytidal.midi`) |
 | `notes_to_pattern(notes, cycles, cps, grid)` | played notes to a pattern (`pytidal.midi`) |
@@ -1623,7 +1644,7 @@ the built-in synth ignores: `unit`, `squiz`, `detune`, `resonance`,
 | `.room(.3).size(4)` | `.room(0.3).size(0.4)`: size here is 0..1 |
 | `.lpf(800)` | `.lpf(800)` or `.cutoff(800)` |
 | `.pianoroll()`, `.scope()` | not available |
-| `samples(...)` and sample banks | not built in (SuperDirt output has them; soundfonts give instruments) |
+| `samples(...)` and sample banks | your own folders, or a pack downloaded with `samples("github:user/repo")`; none is bundled |
 
 Strudel's `rand` algorithm is followed but not compared value-by-value with Strudel's output, so random
 patterns will not match theirs exactly.

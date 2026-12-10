@@ -25,6 +25,7 @@ they come from.
    audio
    sf2
    samples
+   library
    osc
    midi
    linksync

@@ -47,16 +47,23 @@ def _audio_files(folder: str) -> list:
                   if f.lower().endswith(EXTENSIONS) and os.path.isfile(os.path.join(folder, f)))
 
 
-def samples(path, quiet: bool = False) -> dict:
-    """Register a folder of sounds.
+def samples(path, quiet: bool = False, only=None, max_mb: float = 300) -> dict:
+    """Register a folder of sounds, or download a pack and register that.
 
     Parameters
     ----------
     path : str, path-like or None
         A folder (each sub-folder is a sound and the files in it are its numbered takes; a loose file is a sound of its
-        own), or a single audio file, or ``None`` to forget every registered sound.
+        own), or a single audio file, or ``None`` to forget every registered sound. ``"github:user/repo"`` (or
+        ``"github:user/repo/branch"``) and the address of a Strudel-style ``strudel.json`` download a pack into a cache
+        folder first (only what is not there yet), then use it like a local folder. pytidal ships no samples, so check
+        the licence of any pack you download; see :mod:`pytidal.library`.
     quiet : bool, default False
         Do not print how many sounds were found.
+    only : iterable of str, optional
+        With a download: take just these sounds, e.g. ``only=["bd", "sn", "hh"]``.
+    max_mb : float, default 300
+        With a download: refuse to fetch more than this many megabytes at once.
 
     Returns
     -------
@@ -68,7 +75,9 @@ def samples(path, quiet: bool = False) -> dict:
     FileNotFoundError
         If the folder does not exist.
     ValueError
-        If it holds no audio files.
+        If it holds no audio files, or a download is written wrongly or too large.
+    RuntimeError
+        If a download is not possible (no network and no earlier copy).
 
     Examples
     --------
@@ -76,7 +85,12 @@ def samples(path, quiet: bool = False) -> dict:
     >>> samples("my_sounds")  # doctest: +SKIP
     [pytidal] samples: 3 sounds (7 files) from my_sounds
     {'kick': 3, 'snare': 2, 'vocal': 1}
+    >>> samples("github:user/their-pack", only=["bd", "sn"])  # doctest: +SKIP
     """
+    from . import library
+
+    if library.is_remote(path):                           # the download happens before the lock is taken
+        path = str(library.fetch(path, only=only, max_mb=max_mb, quiet=quiet))
     with _LOCK:
         if path is None:
             _BANK.clear()

@@ -13,7 +13,7 @@ beat to exporting seamless game loops, with every command explained and every ex
 
 ```powershell
 cd E:\Desktop\oka\pytidal
-python -m unittest discover -s tests -t .      # 928 tests (the export tests need `soundfile`, the real-soundfont ones need a font; they skip without)
+python -m unittest discover -s tests -t .      # 937 tests (the export tests need `soundfile`, the real-soundfont ones need a font; they skip without)
 python scripts/check.py                       # tests in parallel (about 35 s), pyflakes and the docs build; --serial, --fast
 python -m pytidal --doctor                     # what is installed and what is missing, with the fix for each
 python -m pytidal                              # REPL, prints events
@@ -334,6 +334,7 @@ library, no packages), with a secret token in the link. See part 14 of [docs/GUI
 
 ```python
 samples("my_samples")                                   # subfolders are sounds, files are takes: s("kick:1")
+samples("github:user/their-pack", only=["bd", "sn"])    # or download a pack once (cached; check its licence)
 s("break").slice(4, "0 2 1 3")                          # parts of a sample in any order (splice fits them to the event)
 d1(s("bd*4 sn*2 hh*8").compressor(-20).compressorratio(4).limiter(-1))   # a per-track compressor and limiter
 note("c3*4").s("saw").flanger(0.3).ring(80).pingpong(1).delay(0.4).damp(0.5).tremolo(2).lfosync(1)
@@ -455,7 +456,8 @@ see [LICENSE](LICENSE). Third-party parts keep their own licenses; each build of
   has listened to check the timing or the sound by ear yet. The same goes for recording a MIDI keyboard
   (`Rec` in the browser view): it is tested with a fake keyboard, not with hardware. `nrpn`, `--midi-clock`, `--midi-clock-in` and `--midi-in` (`cc`) are likewise tested with fakes, not with real gear. `--link` is tested with a fake session and with two Link instances in one process, not with other programs on a network.
 - The `gm_*` instruments are synthesised approximations unless you load a soundfont (see above). Your own samples
-  work (`samples("folder")`, see the guide); there is no bundled sample library.
+  work (`samples("folder")`, see the guide), and `samples("github:user/repo")` downloads a pack you choose; none is bundled.
+  Downloading is tested against a local web server; it was also tried once by hand against the real GitHub.
 - SuperDirt output is tested against a local UDP socket, not a real SuperDirt. The ffmpeg export path is tested
   only with a mock.
 - Tidal's operators are written differently, because Python cannot spell `#` or `|+|`: `a >> b` is `#`, `a << b` is `|<`,
