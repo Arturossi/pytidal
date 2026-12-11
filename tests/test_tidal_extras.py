@@ -459,3 +459,38 @@ class LinkTests(unittest.TestCase):
             with self.assertRaises(RuntimeError) as caught:
                 LinkSession(120.0)
         self.assertIn("LinkPython-extern", str(caught.exception))
+
+
+class TailDuckTests(unittest.TestCase):
+    """``tailducked``: the reverb tail dips with the sidechain trigger, not just what goes into the reverb."""
+
+    def tail_energy(self, tailducked):
+        import numpy as np
+
+        from pytidal.audio import Mixer
+
+        mixer = Mixer(44100)
+        note = {"s": "sine", "freq": 220, "room": 0.8, "size": 0.9, "ducked": 0, "legato": 1}
+        if tailducked:
+            note["tailducked"] = tailducked
+        mixer.add(0, note, 0.3)                              # rings into its reverb, then stops
+        mixer.add_trigger(int(0.6 * 44100), {"duck": 1.0, "duckrelease": 0.2})
+        blocks = [mixer.process(512) for _ in range(int(0.8 * 44100) // 512)]
+        out = np.concatenate(blocks)
+        a, b = int(0.62 * 44100), int(0.70 * 44100)               # just after the trigger, while the tail still rings
+        before = float(np.abs(out[int(0.50 * 44100):int(0.58 * 44100)]).mean())
+        return before, float(np.abs(out[a:b]).mean())
+
+    def test_the_tail_dips_after_the_trigger_only_when_asked(self):
+        before_plain, after_plain = self.tail_energy(0)
+        before_ducked, after_ducked = self.tail_energy(1.0)
+        self.assertGreater(before_plain, 0.001)                    # there is a tail to measure
+        self.assertAlmostEqual(before_ducked, before_plain, places=4)    # nothing changes before the trigger
+        self.assertGreater(after_plain, 0.5 * before_plain)          # without it the tail rings on through the kick
+        self.assertLess(after_ducked, 0.25 * after_plain)            # with it the tail is mostly gone
+
+    def test_it_is_a_control(self):
+        from pytidal import CONTROL_NAMES, s
+
+        self.assertIn("tailducked", CONTROL_NAMES)
+        self.assertEqual(s("bd").tailducked(0.5).query_arc(0, 1)[0].value["tailducked"], 0.5)

@@ -73,7 +73,7 @@ each item as "Not done", and in part 4; the list below is yours to reorder as yo
 Add as your songs need them. Each Strudel song you port will show the real gaps.
 
 - [x] `arp` modes: 13 now (up, down, updown, downup, up&down, down&up, converge, diverge, disconverge, pinkyup,
-      pinkyupdown, thumbup, thumbupdown). Not done: a random mode.
+      pinkyupdown, thumbup, thumbupdown). Also `random` (any note each step) and `shuffle` (each note once, a new order each cycle).
 - [x] Your own samples, `slice`, `splice`, `bank`, `cut`, `begin`/`end`. `chop`, `striate` and `loopAt` are done
       (`loopAt` fits the sample to its event with the splice flag, so there is no `unit("c")`). `accelerate` slides the pitch of
       samples, drums and synth sounds. `samples("github:user/repo")` and `samples("https://.../strudel.json")` download a pack to a cache (none is bundled).

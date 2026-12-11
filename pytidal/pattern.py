@@ -1695,8 +1695,10 @@ class Pattern:
         ----------
         mode : str or Pattern
             Either the name of a mode (``up``, ``down``, ``updown``, ``downup``, ``up&down``, ``down&up``, ``converge``,
-            ``diverge``, ``disconverge``, ``pinkyup``, ``pinkyupdown``, ``thumbup``, ``thumbupdown``), or a pattern of
-            indices into the chord such as ``"0 1 2 1"``.
+            ``diverge``, ``disconverge``, ``pinkyup``, ``pinkyupdown``, ``thumbup``, ``thumbupdown``), or one of the random modes
+            ``random`` (every step picks any note of the chord, so notes can repeat) and ``shuffle`` (each note once, in a
+            new random order), or a pattern of indices into the chord such as ``"0 1 2 1"``. The random modes change every
+            cycle, and the same song always gives the same notes.
 
         Returns
         -------
@@ -1709,6 +1711,10 @@ class Pattern:
         >>> [e.value for e in mini("[c,e,g]").arp("down").first_cycle()]
         ['g', 'e', 'c']
         """
+        if mode == "random":
+            return self.arp_with(lambda vs: irand(len(vs)).segment(len(vs)).fmap(lambda i: vs[int(i) % len(vs)]))
+        if mode == "shuffle":
+            return self.arp_with(_shuffled)
         if isinstance(mode, str) and mode in _ARP_MODES:
             order = _ARP_MODES[mode]
             return self.arp_with(lambda vs: fastcat(*[pure(vs[i % len(vs)]) for i in (order(len(vs)) or [0])]))
@@ -2123,6 +2129,26 @@ def _with_first(indices: list) -> list:
     """Each index preceded by the bottom note: the 'thumb' modes."""
     return [i for x in indices for i in (0, x)]
 
+
+def _shuffled(values: list) -> "Pattern":
+    """Each of ``values`` once per cycle, in an order that is random but fixed for a given cycle."""
+    n = len(values)
+
+    def query(span):
+        out = []
+        for cycle in range(math.floor(span.begin), math.ceil(span.end)):
+            part = Span(max(span.begin, Fraction(cycle)), min(span.end, Fraction(cycle + 1)))
+            if part.begin >= part.end:
+                continue
+            order = sorted(range(n), key=lambda i: _time_to_rand(cycle + (i + 0.5) / (n + 1)))
+            out += fastcat(*[pure(values[i]) for i in order]).query(part)
+        return out
+
+    return Pattern(query)
+
+
+#: The arpeggio modes that choose their order at random.
+RANDOM_ARP_MODES = ("random", "shuffle")
 
 _ARP_MODES = {
     "up": lambda n: list(range(n)),

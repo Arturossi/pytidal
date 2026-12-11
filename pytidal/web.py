@@ -191,7 +191,7 @@ def build_symbols(ns: dict) -> dict:
     from .audio import DRUM_ALIASES, DRUMS, INSTRUMENT_NAMES, WAVES
     from .controls import CONTROL_NAMES, SCALES, _ALIASES
     from .more import FADE_CURVES
-    from .pattern import _ARP_MODES, Pattern
+    from .pattern import _ARP_MODES, RANDOM_ARP_MODES, Pattern
     from .samples import sample_names
     from .sf2 import GM_NAMES, KITS, PIECES
 
@@ -220,7 +220,7 @@ def build_symbols(ns: dict) -> dict:
                     "doc": _doc_for(name, docs, doc or ("a continuous pattern from 0 to 1" if kind == "pattern" else ""))})
     sounds = sorted(set(DRUMS) | set(DRUM_ALIASES) | set(WAVES) | set(INSTRUMENT_NAMES) | set(PIECES)
                     | {f"gm_{n}" for n in GM_NAMES} | {"gm_drums"} | set(sample_names()))
-    return {"top": top, "methods": methods, "sounds": sounds, "scales": sorted(SCALES), "arp": sorted(_ARP_MODES),
+    return {"top": top, "methods": methods, "sounds": sounds, "scales": sorted(SCALES), "arp": sorted([*_ARP_MODES, *RANDOM_ARP_MODES]),
             "kits": sorted(set(KITS)), "vowels": ["a", "e", "i", "o", "u"], "curves": list(FADE_CURVES),
             "controls": sorted(controls)}
 

@@ -97,10 +97,10 @@ bass = (note(bass_line).s("sine").struct(bass_pat).legato(.9).attack(.005).relea
 
 pad = (stack(note(pad_chords).s("saw").lpf(sine.range(400, 900).slow(16)).gain(.07),
              note(pad_chords).s("triangle").gain(.14))
-       .attack(.3).release(1.2).room(.6).size(.7).ducked(.5).pan(sine.range(.4, .6).slow(7)))
+       .attack(.3).release(1.2).room(.6).size(.7).ducked(.5).tailducked(.5).pan(sine.range(.4, .6).slow(7)))
 
 # the bell hook: a glockenspiel with a soft echo, and a rounder sine bell under it
-bell = (note(hook).s("gm_glockenspiel").gain(.34).room(.5).delay(.3).delaytime(.375).delayfeedback(.35)
+bell = (note(hook).s("gm_glockenspiel").gain(.34).room(.5).tailducked(.4).delay(.3).delaytime(.375).delayfeedback(.35)
         .pan(sine.range(.35, .65).slow(8)))
 bell_soft = note(hook).s("sine").attack(.005).decay(.4).sustain(0).release(.2).lpf(3000).gain(.1)
 

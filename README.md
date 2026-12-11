@@ -13,7 +13,7 @@ beat to exporting seamless game loops, with every command explained and every ex
 
 ```powershell
 cd E:\Desktop\oka\pytidal
-python -m unittest discover -s tests -t .      # 937 tests (the export tests need `soundfile`, the real-soundfont ones need a font; they skip without)
+python -m unittest discover -s tests -t .      # 944 tests (the export tests need `soundfile`, the real-soundfont ones need a font; they skip without)
 python scripts/check.py                       # tests in parallel (about 35 s), pyflakes and the docs build; --serial, --fast
 python -m pytidal --doctor                     # what is installed and what is missing, with the fix for each
 python -m pytidal                              # REPL, prints events
@@ -338,7 +338,7 @@ samples("github:user/their-pack", only=["bd", "sn"])    # or download a pack onc
 s("break").slice(4, "0 2 1 3")                          # parts of a sample in any order (splice fits them to the event)
 d1(s("bd*4 sn*2 hh*8").compressor(-20).compressorratio(4).limiter(-1))   # a per-track compressor and limiter
 note("c3*4").s("saw").flanger(0.3).ring(80).pingpong(1).delay(0.4).damp(0.5).tremolo(2).lfosync(1)
-note("c3,e3,g3,b3,d4").arp("converge")                  # 13 arpeggio modes
+note("c3,e3,g3,b3,d4").arp("converge")                  # 15 arpeggio modes, two of them random
 song = load_midi("song.mid"); d1(song["lead"].rev())    # a MIDI file as patterns
 ```
 
@@ -443,6 +443,10 @@ Each build is started once to check that the window loads a song and plays throu
 The macOS build is for Apple Silicon and is not signed, so macOS blocks it until you allow it in *System Settings,
 Privacy & Security*.
 There is no Linux build for now: on Linux, run from the sources (`python -m pytidal ... --gui`).
+
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 

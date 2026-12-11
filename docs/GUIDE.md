@@ -359,6 +359,8 @@ All the modes, for the chord `c3 e3 g3 b3 d4` (written as 1 2 3 4 5 from the bot
 | `pinkyupdown` | 1 5 2 5 3 5 4 5 4 5 3 5 2 5 1 5 |
 | `thumbup` | 1 2 1 3 1 4 1 5: the bottom note between each |
 | `thumbupdown` | 1 2 1 3 1 4 1 5 1 4 1 3 1 2 |
+| `random` | every step picks any note of the chord, so notes can repeat; new every cycle |
+| `shuffle` | each note once, in a new random order every cycle |
 
 `.rolled()` (strum) staggers the chord's notes so they start one after another but still all ring:
 
@@ -512,6 +514,7 @@ A loud hit on one track can dip another, the classic "pumping" of dance music:
 |---|---|
 | `duck(depth)` | on the trigger (usually the kick): how deep to dip, 0..1. The trigger can be silent (`.gain(0)`) |
 | `ducked(amount)` | on what should dip: how much it follows the trigger, 0..1 |
+| `tailducked(amount)` | on a sound with `room` or `delay`: also dip its ringing reverb and echo tail, 0..1 (`ducked` only quiets what goes *into* the reverb, so the tail keeps ringing through the kick) |
 | `duckattack(s)` / `duckrelease(s)` | how fast the dip starts (0.005) and recovers (0.25) |
 
 ```python

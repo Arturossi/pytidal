@@ -1268,6 +1268,7 @@ class Mixer:
         dfb = 0.5 if dfb is None else min(max(float(dfb), 0.0), 0.95)
         ducked = min(max(float(params.get("ducked") or 0), 0.0), 1.0)
         damp = min(max(float(params.get("damp") or 0), 0.0), 1.0)
+        tail = round(min(max(float(params.get("tailducked") or 0), 0.0), 1.0) * 10) / 10     # the tail's own dip, in tenths
         ping = 1 if params.get("pingpong") else 0
         trigger = self._make_trigger(start, params)
         choke = _choke_class(params)
@@ -1275,8 +1276,8 @@ class Mixer:
         with self.lock:
             if fx is not None:
                 self.track_fx[track] = fx
-            rkey = self._bus_key("r", (round(size * 10) / 10, round(damp * 10) / 10)) if room else None
-            dkey = self._bus_key("d", (round(dtime / 0.005) * 0.005, round(dfb / 0.05) * 0.05, ping)) if delay else None
+            rkey = self._bus_key("r", (round(size * 10) / 10, round(damp * 10) / 10, tail)) if room else None
+            dkey = self._bus_key("d", (round(dtime / 0.005) * 0.005, round(dfb / 0.05) * 0.05, ping, tail)) if delay else None
             first = max(int(start), self.pos)
             self.voices.append([first, buf, room, delay, rkey, dkey, ducked, track, choke])
             if choke is not None:
@@ -1450,8 +1451,9 @@ class Mixer:
             chokes = list(self.chokes)
         routed: dict = {}
         heard: dict = {}
+        duck = self._duck_curve(frames, gains)
         dry = mix_voices(self.voices, self.pos, frames, self.lock, sends=sends,
-                         duck=self._duck_curve(frames, gains), gains=gains,
+                         duck=duck, gains=gains,
                          chokes=chokes, choke_fade=max(1, int(0.008 * self.sr)),
                          route=set(self.track_fx), routed=routed, levels=heard)
         out = dry.astype(np.float64)
@@ -1474,6 +1476,9 @@ class Mixer:
                 wet = bus.process(incoming if incoming is not None else np.zeros((frames, 2)))
             # a bus is only finished when nothing is left inside it: its first echo may still be on its way
             bus.quiet = incoming is None and float(np.abs(wet).max()) < 1e-6 and bus.drained()
+            tail = key[3] if key[0] == "r" else key[4]
+            if tail and duck is not None:             # tailducked: the ringing tail dips with the trigger too
+                wet = wet * (1 - tail * (1 - duck))[:, None]
             out += wet
         self.pos += frames
         knob = np.linspace(self._volume_applied, self.volume, frames)[:, None] if self._volume_applied != self.volume \

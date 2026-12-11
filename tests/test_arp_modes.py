@@ -1,5 +1,6 @@
 ﻿"""The arpeggio modes: each is a fixed order of the chord's notes, squeezed into the chord's step."""
 import unittest
+from fractions import Fraction
 
 from pytidal import note
 
@@ -59,3 +60,45 @@ class ArpModeTests(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 
+
+
+class RandomArpTests(unittest.TestCase):
+    CHORD = "c3,e3,g3,b3"
+
+    def cycle(self, mode, cycle):
+        p = note(self.CHORD).arp(mode)
+        events = sorted((e for e in p.query_arc(cycle, cycle + 1) if e.has_onset()), key=lambda e: e.whole.begin)
+        return [e.value["note"] for e in events]
+
+    def test_shuffle_plays_each_note_once_in_a_new_order_each_cycle(self):
+        chord = sorted([48, 52, 55, 59])
+        orders = [self.cycle("shuffle", c) for c in range(12)]
+        for order in orders:
+            self.assertEqual(sorted(order), chord)
+        self.assertGreater(len({tuple(o) for o in orders}), 3)         # it really does change
+
+    def test_random_picks_chord_notes_and_changes(self):
+        orders = [self.cycle("random", c) for c in range(12)]
+        for order in orders:
+            self.assertEqual(len(order), 4)
+            self.assertTrue(set(order) <= {48, 52, 55, 59})
+        self.assertGreater(len({tuple(o) for o in orders}), 3)
+
+    def test_the_same_cycle_always_gives_the_same_notes(self):
+        for mode in ("random", "shuffle"):
+            self.assertEqual(self.cycle(mode, 5), self.cycle(mode, 5))
+
+    def test_a_query_that_cuts_through_a_step_keeps_the_pieces_of_the_same_notes(self):
+        whole = self.cycle("shuffle", 3)
+        p = note(self.CHORD).arp("shuffle")
+        pieces = sorted(p.query_arc(Fraction(3), Fraction(7, 2)), key=lambda e: e.part.begin)
+        self.assertEqual([e.value["note"] for e in pieces if e.has_onset()], whole[:2])
+    def test_the_modes_are_offered_by_the_editor(self):
+        from pytidal import web
+        from pytidal.repl import build_namespace
+        from pytidal.scheduler import ListSink, Scheduler
+
+        arp = web.build_symbols(build_namespace(Scheduler(ListSink())))["arp"]
+        self.assertIn("shuffle", arp)
+        self.assertIn("random", arp)
+        self.assertIn("converge", arp)
