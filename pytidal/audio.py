@@ -1167,6 +1167,8 @@ class _OutputLimiter:
         self._hold = 0
 
     def process(self, block: np.ndarray) -> np.ndarray:
+        if not len(block):
+            return block
         need = np.minimum(1.0, CEILING / np.maximum(np.abs(block).max(axis=1), 1e-9))
         if self.gain >= 1.0 and need.min() >= 1.0:
             return block
