@@ -210,6 +210,17 @@ def _highpassish(x: np.ndarray) -> np.ndarray:
     return np.diff(x, prepend=0.0)
 
 
+def _noise_band(n: int, sr: int, low: float, high: float) -> np.ndarray:
+    """White noise kept between two frequencies, as loud as unfiltered noise would have been at the same peak level.
+
+    Noise that is only differentiated (the old hats and snare) has most of its energy above 10 kHz, which is what makes a
+    hi-hat hiss and a snare sting. A real hat sits mostly between about 5 and 10 kHz, a snare's rattle lower still.
+    """
+    noise = _RNG.uniform(-1, 1, n)
+    band = _filter(noise, sr, high, low)
+    return band / max(float(band.std()) / float(noise.std()), 1e-6) * 0.7
+
+
 def _drum(name: str, sr: int) -> np.ndarray:
     if name == "bd":
         t = _t(int(0.45 * sr), sr)
@@ -219,15 +230,15 @@ def _drum(name: str, sr: int) -> np.ndarray:
     if name == "sn":
         t = _t(int(0.25 * sr), sr)
         tone = np.sin(2 * np.pi * 185 * t) * np.exp(-t * 30)
-        noise = _highpassish(_RNG.uniform(-1, 1, len(t))) * np.exp(-t * 22)
+        noise = _noise_band(len(t), sr, 1500, 6500) * np.exp(-t * 22)
         return 0.6 * tone + 0.7 * noise
     if name in ("hh", "oh"):
         decay = 70 if name == "hh" else 12
         t = _t(int((0.08 if name == "hh" else 0.4) * sr), sr)
-        return _highpassish(_RNG.uniform(-1, 1, len(t))) * np.exp(-t * decay) * 0.5
+        return _noise_band(len(t), sr, 4500, 9000) * np.exp(-t * decay) * 0.5
     if name == "cp":
         t = _t(int(0.3 * sr), sr)
-        noise = _highpassish(_RNG.uniform(-1, 1, len(t)))
+        noise = _noise_band(len(t), sr, 1200, 7500)
         env = np.exp(-t * 18)
         for k in range(3):  # three quick bursts
             env += np.where((t > 0.012 * (k + 1)) & (t < 0.012 * (k + 1) + 0.008), 1.0, 0.0)
@@ -817,7 +828,7 @@ def render_voice(params: dict, duration: float, sr: int = SR) -> np.ndarray | No
             n = min(int((gate + r) * sr) + 1, 30 * sr)
             mono = _tone(kind, round(_pitch(params), 4), n, min(int(gate * sr), n), a, d, s, r,
                          float(params.get("fm", 0) or 0), float(params.get("fmh", 1) or 1),
-                         None if swept else _num(params.get("cutoff")), _num(params.get("hcutoff")), sr)
+                         None if swept else (_num(params.get("cutoff")) or _SOFT_TOP), _num(params.get("hcutoff")), sr)
     if params.get("accelerate") and own is None:      # a pitch slide (your own samples do it in sample_voice)
         mono = glide(mono, float(params["accelerate"]), duration, sr)
     if params.get("reverse"):
@@ -868,6 +879,7 @@ def render_voice(params: dict, duration: float, sr: int = SR) -> np.ndarray | No
 _COMB = (1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617)
 _ALLPASS = (556, 441, 341, 225)
 _REVERB_NORM = 0.026  # white noise in -> about half the RMS out (measured), so room(1) sits under the dry sound
+_SOFT_TOP = 4500.0    # built-in voices roll off above this unless you set lpf: bare saw, square and bowed tones are shrill
 _SOFTEN = 0.4         # high-frequency damping inside the comb loops: without it the tail rings bright and metallic
 
 

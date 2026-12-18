@@ -6,6 +6,7 @@ All notable changes, newest first. The version number lives in `pytidal/__init__
 
 **Harsh, fatiguing sound (please listen: this was checked by measurement, not yet by ear)**
 
+- Less shrill: hi-hat, snare and clap noise is band-limited (it sat almost entirely above 10 kHz), and the built-in voices (saw, square, violin and the rest) roll off above 4.5 kHz unless you set `lpf` yourself.
 - The master limiter no longer bends the waveform. Loud chords were being driven far past full scale (the reported pad
   reached 4.9x) and squashed by a `tanh` curve, adding tones that belong to no note. A render is now turned down as a
   whole when it would pass -1 dBFS, and live playing uses a limiter that rides the level.

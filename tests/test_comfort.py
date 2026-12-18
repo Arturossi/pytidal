@@ -79,6 +79,29 @@ class TextureTests(unittest.TestCase):
         self.assertLess(late_over_early(6000, 12000), 0.4 * late_over_early(200, 1000))
 
 
+class BrightnessTests(unittest.TestCase):
+    @staticmethod
+    def share_above(x, hz):
+        x = np.pad(x, (0, max(0, (1 << 15) - len(x))))[: 1 << 15]
+        spec = np.abs(np.fft.rfft(x * np.blackman(len(x)))) ** 2
+        return float(spec[np.fft.rfftfreq(len(x), 1 / SR) > hz].sum() / spec.sum())
+
+    def test_drum_noise_is_not_all_treble(self):
+        for name in ("hh", "oh", "sn", "cp"):
+            x = audio.render_voice({"s": name}, 1.0)[:, 0].astype(float)
+            self.assertLess(self.share_above(x, 10000), 0.5, name)           # it was about 0.95
+
+    def test_high_saw_and_square_notes_are_not_shrill(self):
+        for name in ("saw", "square"):
+            x = audio.render_voice({"s": name, "note": 81, "legato": 1}, 1.5)[2000:, 0].astype(float)
+            self.assertLess(self.share_above(x, 6000), 0.02, name)           # it was about 0.05
+
+    def test_an_explicit_lpf_still_opens_the_sound_up(self):
+        dull = audio.render_voice({"s": "saw", "note": 81, "legato": 1}, 1.5)[2000:, 0].astype(float)
+        open_ = audio.render_voice({"s": "saw", "note": 81, "legato": 1, "cutoff": 16000}, 1.5)[2000:, 0].astype(float)
+        self.assertGreater(self.share_above(open_, 6000), 3 * self.share_above(dull, 6000))
+
+
 class StandInTests(unittest.TestCase):
     def test_an_instrument_that_needs_a_soundfont_says_so_once(self):
         audio._WARNED.clear()
