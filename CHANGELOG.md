@@ -4,6 +4,20 @@ All notable changes, newest first. The version number lives in `pytidal/__init__
 
 ## Unreleased
 
+**Harsh, fatiguing sound (please listen: this was checked by measurement, not yet by ear)**
+
+- The master limiter no longer bends the waveform. Loud chords were being driven far past full scale (the reported pad
+  reached 4.9x) and squashed by a `tanh` curve, adding tones that belong to no note. A render is now turned down as a
+  whole when it would pass -1 dBFS, and live playing uses a limiter that rides the level.
+- The default level is lower (`MASTER` 3.0 to 1.5), so songs that never clipped come out about 6 dB quieter. Raise the
+  `gain` or the volume if you want it louder.
+- Reverb: high frequencies now die away faster than low ones, the longest tail is shorter (`size(1)` feedback 0.96 to
+  0.93), the wet sound sits under the dry one, and single tones are boosted far less. Songs using reverb sound drier.
+- `saw` and `square` no longer alias. `gm_violin` and `gm_cello` are less bright; bowed and choir sounds have less noise.
+- A `gm_*` name with no built-in approximation now says so (in the terminal and in the editor's console) and plays a
+  softer stand-in tone with a gentler start.
+- Stems get the same gain as the full mix when it is turned down.
+
 - `samples("github:user/repo")` and `samples("https://.../strudel.json")` download a sample pack you choose into a cache
   (audio files only, `https` only, 300 MB limit, works offline from the cache). No samples are bundled.
 - `tailducked(amount)`: the reverb and echo tails of a sound can dip with the sidechain trigger too, not just what goes

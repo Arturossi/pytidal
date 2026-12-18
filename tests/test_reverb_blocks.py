@@ -5,18 +5,18 @@ import unittest
 
 import numpy as np
 
-from pytidal.audio import _ALLPASS, _COMB, _REVERB_NORM, _Reverb, _size_to_feedback
+from pytidal.audio import _ALLPASS, _COMB, _REVERB_NORM, _SOFTEN, _Reverb, _size_to_feedback
 
 
 class ReferenceReverb:
-    """Freeverb as it was first written: small chunks, delay lines indexed with a modulo."""
+    """Freeverb with softened comb loops, written plainly: small chunks, delay lines indexed with a modulo."""
 
     def __init__(self, sr, feedback, damp):
         k = sr / 44100
         self.g, self.sr, self.damp = feedback, sr, damp
         self.chunk = max(16, int(min(_ALLPASS) * k))
         self.ar = np.arange(self.chunk)
-        self.combs = [[[np.zeros(int((d + ch * 23) * k)), 0] for d in _COMB] for ch in (0, 1)]
+        self.combs = [[[np.zeros(int((d + ch * 23) * k)), 0, 0.0] for d in _COMB] for ch in (0, 1)]
         self.allp = [[[np.zeros(int((d + ch * 23) * k)), 0] for d in _ALLPASS] for ch in (0, 1)]
         self.last = np.zeros(2)
         self.lp = np.zeros(2)
@@ -30,10 +30,12 @@ class ReferenceReverb:
             for ch in (0, 1):
                 acc = np.zeros(m)
                 for c in self.combs[ch]:
-                    buf, ptr = c
+                    buf, ptr, last = c
                     idx = (ptr + self.ar[:m]) % len(buf)
                     o = buf[idx]
-                    buf[idx] = seg + self.g * o
+                    previous = np.concatenate(([last], o[:-1]))      # each loop averages neighbouring samples
+                    buf[idx] = seg + self.g * ((1 - _SOFTEN) * o + _SOFTEN * previous)
+                    c[2] = o[-1]
                     c[1] = (ptr + m) % len(buf)
                     acc += o
                 for a in self.allp[ch]:

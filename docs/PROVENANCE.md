@@ -102,3 +102,10 @@ specification if the engine is ever published under a permissive licence:
 - numpy (BSD-3), sounddevice (MIT, optional), soundfile (BSD-3, optional; its wheels bundle libsndfile under
   LGPL, Ogg/Vorbis, FLAC and LAME/mpg123 libraries), PulseAudio `pacat` and `ffmpeg` (separate processes)
 - No audio samples are included. All sounds are synthesised in `pytidal/audio.py`; `samples("github:...")` can download a pack the user names, and its licence is the user's to check.
+
+## Harsh-audio fixes (limiter, reverb, oscillators)
+
+Written from general signal-processing knowledge, with no other project's source: PolyBLEP correction of saw and square edges
+(a published technique), a peak limiter with look-ahead inside a block and a hold before release, and damping inside the
+reverb's comb loops as in the published description of Freeverb (here a two-sample average). Values were chosen from our own
+measurements.

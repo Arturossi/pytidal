@@ -236,8 +236,8 @@ python -m pytidal examples/ballad_tracks.py --render mix.wav --stems stems --cyc
 - **Stems:** every `d1(...)`, `d2(...)` in your file becomes its own file, so the game can fade instruments in
   and out (add the drums when combat starts, strip them in a quiet scene). Each stem keeps its own reverb and
   echo, and sidechain ducking from other tracks, even a silent ghost kick, still shapes it. The stems add up
-  to the full mix (checked on the ballad: difference about 5e-6). Stems have no soft limiter, so the full mix
-  is `tanh(sum of stems)`; with 16-bit output, a stem above 1.0 is clipped and the command warns you. Use
+  to the full mix (checked on the ballad: difference about 5e-6). Stems are not limited. When the full mix has to be turned
+  down to stay under -1 dBFS, the stems get the same gain, so they still add up to it; with 16-bit output, a stem above 1.0 is clipped and the command warns you. Use
   `--float` for exact, unclipped files.
 - **Seamless loops (`--loop`):** renders exactly `--cycles` cycles. The reverb, echo and release tails from
   the end wrap round and ring over the start, as they would when the file repeats, so there is no click and

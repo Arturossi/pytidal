@@ -504,7 +504,8 @@ d2(note("c2*8").s("saw").cutoff(400).compressor(-24).compressorratio(8))     # a
 
 When you render the whole mix (`--render`) or stems, each track is compressed on its own. If you build the mix
 yourself in Python with `render(stack(...))`, everything is one track; pass a dict (`render({"d1": a, "d2": b})`)
-to keep them apart. The final soft limiter on the master output is separate and always on.
+to keep them apart. The limiter on the master output is separate and always on: it turns the level down when the mix would pass -1 dBFS (it never
+bends the waveform), and a rendered file is turned down as a whole instead.
 
 ### Sidechain ducking
 
@@ -1122,7 +1123,7 @@ python -m pytidal song.py --render mix.ogg --stems stems --cycles 32 --loop
 
 Each `dN(...)` becomes its own file, with its own reverb and echo, and sidechain ducking from other tracks
 still shapes it, so the stems add up to the full mix. A game can then fade layers in and out: add the drums when
-combat starts, strip them in a quiet scene. Stems have no soft limiter, so use `--float` (or ogg/flac with
+combat starts, strip them in a quiet scene. Stems are not limited, so use `--float` (or ogg/flac with
 reasonable gains) to avoid clipping: the command warns when a 16-bit stem clips.
 
 ### Rendering one section
@@ -1680,7 +1681,8 @@ next cycle. If a track seems stuck, `hush()` and re-run, or `d1(silence)`.
 **`goto("chorus")` says no such section.** Name the sections with `arrange(("chorus", 8, p), ...)` and pass that
 result straight to `dN`. Chaining a method after `arrange(...)` drops the names. Check with `sections()`.
 
-**The rendered file is quiet or clipped.** Renders pass through a soft limiter. Lower the `gain` of the loudest
+**The rendered file is quiet.** A render that would pass -1 dBFS is turned down as a whole, so one very loud
+moment lowers all of it. Lower the `gain` of the loudest
 tracks for headroom. For stems, use `--float`.
 
 **A 16-bit stem warns "CLIPPED".** A single stem exceeded 1.0. Use `--float`, ogg or flac, or lower the gains.

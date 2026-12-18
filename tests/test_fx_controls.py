@@ -31,7 +31,7 @@ class ReverbSizeTests(unittest.TestCase):
         self.assertLess(t[0], t[1])
         self.assertLess(t[1], t[2])
         self.assertLess(t[0], 1.5)
-        self.assertGreater(t[2], 3.0)
+        self.assertGreater(t[2], 2.5)
 
     def test_every_size_is_stable(self):
         for size in (0.0, 0.25, 0.5, 0.75, 1.0, 5.0, -3.0):   # out-of-range values are clamped
@@ -41,8 +41,9 @@ class ReverbSizeTests(unittest.TestCase):
             self.assertTrue(np.isfinite(y).all(), size)
             self.assertLess(float(np.abs(y).max()), 2.0, size)
 
-    def test_default_size_keeps_the_old_room(self):
-        self.assertAlmostEqual(_size_to_feedback(0.5), 0.88)
+    def test_sizes_stay_short_of_endless_ringing(self):
+        self.assertAlmostEqual(_size_to_feedback(0.5), 0.855)
+        self.assertAlmostEqual(_size_to_feedback(1.0), 0.93)
 
     def test_size_control_changes_the_rendered_tail(self):
         base = note("c4").s("sine").release(0.01).room(0.8)

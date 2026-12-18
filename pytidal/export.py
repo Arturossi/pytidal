@@ -16,6 +16,7 @@ Examples
 """
 from __future__ import annotations
 
+import math
 import os
 from fractions import Fraction
 
@@ -255,9 +256,13 @@ def export_song(patterns: dict, cps: float, *, mix=None, stems=None, stems_forma
             log(f"[pytidal] wrote {spectrogram}")
             written.append(spectrogram)
         step("waveform and spectrogram")
+    scale = 1.0                                   # how far the full mix was turned down; the stems get the same
     if mix:
-        if rendered is None:
-            rendered = audio.render(patterns, cycles, cps, sr=sr, begin=begin, loop=loop)
+        rendered = audio.render(patterns, cycles, cps, sr=sr, begin=begin, loop=loop, limit=False)
+        scale = audio.fit_gain(rendered)
+        if scale < 1.0:
+            rendered = rendered * scale
+            log(f"[pytidal] turned the mix down {-20 * math.log10(scale):.1f} dB so it does not clip")
         folder_of(mix)
         save(mix, rendered)
         log(f"[pytidal] wrote {mix}")
@@ -268,6 +273,7 @@ def export_song(patterns: dict, cps: float, *, mix=None, stems=None, stems_forma
         os.makedirs(stems, exist_ok=True)
         for name, wav in audio.iter_tracks(patterns, cycles, cps, sr=sr, begin=begin, loop=loop):
             path = os.path.join(stems, f"{name}.{stems_format}")
+            wav = wav * scale
             peak = float(abs(wav).max())
             save(path, wav)
             keeps_over_one = bits == 32 and stems_format == "wav"

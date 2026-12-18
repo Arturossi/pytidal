@@ -766,6 +766,7 @@ class Gui:
                 compiled = compile(tree, filename, "exec")
                 with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
                     exec(compiled, self.ns)
+                    self._say_stand_ins()
                 return {"ok": True, "output": out.getvalue(), "run_id": run_id}
             except SyntaxError as err:
                 return {"ok": False, "output": out.getvalue(), "run_id": run_id,
@@ -780,6 +781,28 @@ class Gui:
                 return {"ok": False, "output": out.getvalue(), "run_id": run_id,
                         "error": {"message": text, "line": line or first_line, "col": 0,
                                   "trace": "".join(traceback.format_exc(limit=-6))}}
+
+    def _say_stand_ins(self) -> None:
+        """Print which instruments of the running song need a soundfont, so the editor's console shows it."""
+        from fractions import Fraction
+
+        from .audio import INSTRUMENT_NAMES, get_soundfont
+        from .pattern import reify
+
+        try:
+            if get_soundfont() is not None:
+                return
+            names = set()
+            for pattern in list(self.sched.patterns.values()):
+                for event in reify(pattern).query_arc(Fraction(0), Fraction(4)):
+                    value = event.value
+                    name = str(value.get("s", "")).lower() if isinstance(value, dict) else ""
+                    if name.startswith("gm_") and name not in INSTRUMENT_NAMES:
+                        names.add(name)
+        except Exception:                                   # noqa: BLE001 (a hint must never stop a song)
+            return
+        if names:
+            print(f"[pytidal] no soundfont loaded, so these play as a plain stand-in tone: {', '.join(sorted(names))}")
 
     def run_file(self) -> dict:
         """Run the song file the way the editor's Run all does.

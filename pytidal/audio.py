@@ -47,7 +47,8 @@ from .controls import as_params, is_control_only, midi_to_freq
 SR = 44100
 BLOCK = 512
 RENDER_BLOCK = 2048  # offline renders: bigger blocks, far fewer Python steps, the same samples (to float rounding)
-MASTER = 3.0  # overall output level before the soft limiter (Strudel-style squared gains are quiet)
+MASTER = 1.5  # overall output level; 3.0 drove ordinary chords far over full scale, which the limiter turned into distortion
+CEILING = 10 ** (-1 / 20)      # -1 dBFS: the highest sample a render or the live output should reach
 _local = threading.local()
 
 
@@ -101,11 +102,28 @@ def _wave(kind: str, freq: float, n: int, sr: int, fm: float = 0.0, fmh: float =
             phase = phase + fm * np.sin(2 * np.pi * freq * fmh * t)
         return np.sin(phase)
     phase = (freq * t) % 1.0
+    step = min(freq / sr, 0.49)
     if kind == "saw":
-        return 2 * phase - 1
+        return 2 * phase - 1 - _blep(phase, step)
     if kind == "square":
-        return np.where(phase < 0.5, 1.0, -1.0)
-    return 4 * np.abs(phase - 0.5) - 1  # tri
+        return np.where(phase < 0.5, 1.0, -1.0) + _blep(phase, step) - _blep((phase + 0.5) % 1.0, step)
+    return 4 * np.abs(phase - 0.5) - 1  # tri (its corners alias far less than a jump does)
+
+
+def _blep(phase: np.ndarray, step: float) -> np.ndarray:
+    """Round off the jump of a saw or square wave (PolyBLEP).
+
+    A hard jump contains frequencies far above half the sample rate; they fold back as tones that belong to no note, heard as
+    a gritty buzz. This adds a short polynomial correction to the one or two samples on each side of the jump.
+    """
+    out = np.zeros_like(phase)
+    after = phase < step
+    x = phase[after] / step
+    out[after] = 2 * x - x * x - 1
+    before = phase > 1 - step
+    x = (phase[before] - 1) / step
+    out[before] = x * x + 2 * x + 1
+    return out
 
 
 def _partials(freq: float, n: int, sr: int, parts, tremolo=None) -> np.ndarray:
@@ -145,7 +163,7 @@ def _bowed(freq: float, n: int, sr: int, harmonics: int, rolloff: float, vib_dep
         if freq * h >= sr * 0.45:
             break
         out += np.sin(h * ph) * np.float32(1 / h ** rolloff)
-    out += np.float32(0.01) * _RNG.uniform(-1, 1, n).astype(np.float32)  # a touch of bow noise
+    out += np.float32(0.0015) * _RNG.uniform(-1, 1, n).astype(np.float32)  # a touch of bow noise, well under the tone
     return out * np.float32(0.45)
 
 
@@ -167,13 +185,24 @@ def _instrument(name: str, freq: float, n: int, sr: int) -> np.ndarray:
     if name == "gm_acoustic_bass":
         return _pluck(freq, n, sr)
     if name == "gm_cello":
-        return _bowed(freq, n, sr, 14, 1.1, 0.003)
+        return _bowed(freq, n, sr, 14, 1.3, 0.003)
     if name == "gm_violin":
-        return _bowed(freq, n, sr, 20, 0.9, 0.006, 5.8)
+        return _bowed(freq, n, sr, 16, 1.25, 0.006, 5.8)
     if name == "gm_choir_aahs":
         return _choir(freq, n, sr)
-    # unknown gm_* name: soft organ-like tone
-    return _partials(freq, n, sr, [(1, 1.0, 0.0), (2, 0.5, 0.0), (3, 0.25, 0.0)])
+    # no approximation for this gm_* name: a plain, mellow tone with a gentle start, and say so once
+    _warn_fallback(name)
+    return _partials(freq, n, sr, [(1, 1.0, 0.0), (2, 0.25, 0.3), (3, 0.08, 0.6)]) * np.clip(_t(n, sr) / 0.02, 0, 1)
+
+
+_WARNED: set = set()
+
+
+def _warn_fallback(name: str) -> None:
+    if name not in _WARNED:
+        _WARNED.add(name)
+        print(f"[pytidal] {name} needs a soundfont: playing a plain tone instead. "
+              f"Load one with soundfont('file.sf2') or --soundfont, or use one of the built-in sounds.")
 
 
 # ---- drums ------------------------------------------------------------------------------------------------
@@ -838,10 +867,11 @@ def render_voice(params: dict, duration: float, sr: int = SR) -> np.ndarray | No
 # ---- effects --------------------------------------------------------------------------------------------------
 _COMB = (1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617)
 _ALLPASS = (556, 441, 341, 225)
-_REVERB_NORM = 0.045  # white noise in -> same RMS out (measured), so room(1) is ~ as loud as dry
+_REVERB_NORM = 0.026  # white noise in -> about half the RMS out (measured), so room(1) sits under the dry sound
+_SOFTEN = 0.4         # high-frequency damping inside the comb loops: without it the tail rings bright and metallic
 
 
-def _run_line(line: list, signal: np.ndarray, feedback: float) -> np.ndarray:
+def _run_line(line: list, signal: np.ndarray, feedback: float, soften: float = 0.0) -> np.ndarray:
     """Run a whole block through one delay line: :func:`_ring_swap` in pieces no longer than the line itself.
 
     A delay line only depends on its own input, so each stage of the reverb can take the entire block before the next stage
@@ -849,25 +879,33 @@ def _run_line(line: list, signal: np.ndarray, feedback: float) -> np.ndarray:
     """
     n, size = len(signal), len(line[0])
     if n <= size:
-        return _ring_swap(line, signal, feedback)
-    return np.concatenate([_ring_swap(line, signal[i:i + size], feedback) for i in range(0, n, size)])
+        return _ring_swap(line, signal, feedback, soften)
+    return np.concatenate([_ring_swap(line, signal[i:i + size], feedback, soften) for i in range(0, n, size)])
 
 
-def _ring_swap(line: list, seg: np.ndarray, feedback: float) -> np.ndarray:
+def _ring_swap(line: list, seg: np.ndarray, feedback: float, soften: float = 0.0) -> np.ndarray:
     """Read ``len(seg)`` samples from a delay line and write ``seg + feedback * what was read`` in their place.
+
+    With ``soften`` (a comb of the reverb) each trip round the loop also averages neighbouring samples, so high frequencies die
+    away faster than low ones, as in a real room; ``line`` then has a third item, the last sample read.
 
     ``line`` is ``[buffer, pointer]``; the pointer moves on. The buffer is used as a ring in one or two contiguous slices,
     which is several times quicker than indexing it with a modulo. Returns what was read (the delayed signal).
     """
-    buf, ptr = line
+    buf, ptr = line[0], line[1]
     n, m = len(buf), len(seg)
     end = ptr + m
+    out = buf[ptr:end].copy() if end <= n else np.concatenate((buf[ptr:], buf[:end - n]))   # it may wrap round the end
+    back = out
+    if soften and m:
+        back = (1 - soften) * out
+        back[1:] += soften * out[:-1]
+        back[0] += soften * line[2]
+        line[2] = out[-1]
+    new = seg + feedback * back
     if end <= n:
-        out = buf[ptr:end].copy()
-        buf[ptr:end] = seg + feedback * out
-    else:                                              # the block wraps round the end of the line
-        out = np.concatenate((buf[ptr:], buf[:end - n]))
-        new = seg + feedback * out
+        buf[ptr:end] = new
+    else:
         k = n - ptr
         buf[ptr:] = new[:k]
         buf[:end - n] = new[k:]
@@ -884,7 +922,7 @@ class _Reverb:
         self.sr = sr
         self.damp = min(max(damp, 0.0), 1.0)
         self._lp = np.zeros(2)          # state of the damping filter
-        self._combs = [[[np.zeros(int((d + ch * 23) * k)), 0] for d in _COMB] for ch in (0, 1)]
+        self._combs = [[[np.zeros(int((d + ch * 23) * k)), 0, 0.0] for d in _COMB] for ch in (0, 1)]
         self._allp = [[[np.zeros(int((d + ch * 23) * k)), 0] for d in _ALLPASS] for ch in (0, 1)]
         self._last = np.zeros(2)
         self.quiet = False
@@ -895,7 +933,7 @@ class _Reverb:
         for ch in (0, 1):
             acc = np.zeros(n)
             for c in self._combs[ch]:
-                acc += _run_line(c, x, self.g)
+                acc += _run_line(c, x, self.g, _SOFTEN)
             for a in self._allp[ch]:
                 acc = -acc + _run_line(a, acc, 0.5)
             out[:, ch] = acc
@@ -930,7 +968,7 @@ class _Reverb:
 
 def _size_to_feedback(size: float) -> float:
     """Reverb `size` 0..1 (0.5 = the default room) -> comb feedback; bigger = longer tail."""
-    return 0.80 + 0.16 * min(max(size, 0.0), 1.0)
+    return 0.78 + 0.15 * min(max(size, 0.0), 1.0)
 
 
 class _Delay:
@@ -1113,6 +1151,38 @@ def mix_voices(voices: list, pos: int, frames: int, lock=None, sends=None, duck=
     return out
 
 
+class _OutputLimiter:
+    """Turns the live output down when it would exceed the ceiling, and back up slowly: it changes the level, not the shape.
+
+    A waveshaper (the old ``tanh``) bends every loud sample, adding tones that are in no note. This rides the gain instead:
+    it starts to fall before a peak that is coming later in the same block, stays down while peaks keep coming (a gain that
+    moves with every peak would itself be distortion), and only then recovers, over a couple of seconds.
+    """
+
+    def __init__(self, sr: int = SR):
+        self.gain = 1.0
+        self._down = 1 / (0.003 * sr)        # per sample, towards a peak
+        self._up = 1 / (2.0 * sr)            # per sample, once it lets go
+        self._hold_for = int(1.0 * sr)       # samples without a new peak before it starts to let go
+        self._hold = 0
+
+    def process(self, block: np.ndarray) -> np.ndarray:
+        need = np.minimum(1.0, CEILING / np.maximum(np.abs(block).max(axis=1), 1e-9))
+        if self.gain >= 1.0 and need.min() >= 1.0:
+            return block
+        i = np.arange(len(block))
+        self._hold = self._hold_for if (need <= self.gain * 1.03).any() else max(self._hold - len(block), 0)
+        ahead = np.minimum.accumulate((need + self._down * i)[::-1])[::-1] - self._down * i
+        ramp = (0.0 if self._hold else self._up) * (i + 1)
+        gain = np.minimum.accumulate(np.concatenate(([self.gain], ahead - ramp)))[1:] + ramp
+        gain = np.minimum(np.maximum(gain, self.gain - 8 * self._down * (i + 1)), 1.0)   # no step at the block's start
+        self.gain = float(gain[-1])
+        out = block * gain[:, None]
+        over = np.abs(out) > CEILING                                                       # the rare sample still too high
+        out[over] = np.sign(out[over]) * (CEILING + (1 - CEILING) * np.tanh((np.abs(out[over]) - CEILING) / (1 - CEILING)))
+        return out
+
+
 class Mixer:
     """The real-time heart of the synth: voices in, blocks of audio out.
 
@@ -1125,9 +1195,9 @@ class Mixer:
     sr : int, default 44100
         The sample rate in hertz.
     master : float, default 3.0
-        The overall level before the soft limiter (squared gains are quiet).
+        The overall level (squared gains are quiet).
     limit : bool, default True
-        Apply the soft limiter (``tanh``) to the output.
+        Keep the output below the ceiling by turning it down (never by bending the waveform).
 
     Attributes
     ----------
@@ -1140,7 +1210,8 @@ class Mixer:
     def __init__(self, sr: int = SR, master: float = MASTER, limit: bool = True):
         self.sr = sr
         self.master = master
-        self.limit = limit   # soft limiter on the output; stems switch it off so they add up exactly
+        self.limit = limit   # keep the output under the ceiling; offline renders switch it off and scale the whole file
+        self._limiter = _OutputLimiter(sr)
         self.pos = 0
         self.voices: list[list] = []
         self.lock = threading.Lock()
@@ -1362,7 +1433,7 @@ class Mixer:
         Parameters
         ----------
         value : float
-            1 is as the song is written, 0 is silent, up to 2 (the soft limiter still holds the peaks). The change is smoothed.
+            1 is as the song is written, 0 is silent, up to 2 (the limiter still holds the peaks). The change is smoothed.
         """
         self.volume = min(max(float(value), 0.0), 2.0)
 
@@ -1492,7 +1563,10 @@ class Mixer:
                 self.track_levels.pop(track, None)
             else:
                 self.track_levels[track] = level
-        result = ((out * self.master) if not self.limit else np.tanh(out * self.master)).astype(np.float32)  # soft limiter
+        result = out * self.master
+        if self.limit:
+            result = self._limiter.process(result)
+        result = result.astype(np.float32)
         if self._fade_total:                          # silence(): fade out, then empty everything
             left = self._fade_total - self._fade_done
             ramp = np.clip((left - np.arange(frames)) / self._fade_total, 0.0, 1.0).astype(np.float32)
@@ -1569,6 +1643,32 @@ def _mix(own: list, triggers: list, total: int, sr: int, master: float, limit: b
     return out
 
 
+def fit_gain(audio: np.ndarray) -> float:
+    """How much a finished render has to be turned down to stay under the ceiling (-1 dBFS).
+
+    Parameters
+    ----------
+    audio : numpy.ndarray
+        The samples.
+
+    Returns
+    -------
+    float
+        1.0 if it already fits, else the factor to multiply the whole file by. Scaling keeps the shape of the sound.
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> from pytidal.audio import fit_gain
+    >>> fit_gain(np.array([0.5, -0.5]))
+    1.0
+    >>> round(fit_gain(np.array([2.0, -1.0])), 3)
+    0.446
+    """
+    peak = float(np.abs(audio).max()) if len(audio) else 0.0
+    return 1.0 if peak <= CEILING else CEILING / peak
+
+
 def _tail_seconds(items: list, tail) -> float:
     if tail is not None:
         return float(tail)
@@ -1607,13 +1707,13 @@ def render(pattern, cycles: float = 4, cps: float = 0.5, sr: int = SR, begin: in
         The first cycle to render.
     tail : float, optional
         Seconds of silence added at the end; by default just enough for the longest reverb or echo tail (at least 2 s).
-    master : float, default 3.0
-        The overall level before the soft limiter.
+    master : float, default 1.5
+        The overall level.
     loop : bool, default False
         Render exactly ``cycles`` cycles as a seamless loop: the tails of the end wrap round and ring over the beginning, so
         the file can repeat with no click and no gap.
     limit : bool, default True
-        Apply the soft limiter; with ``False`` values may exceed 1.0.
+        Turn the whole render down if needed so no sample passes -1 dBFS; with ``False`` values may exceed 1.0.
 
     Returns
     -------
@@ -1632,9 +1732,13 @@ def render(pattern, cycles: float = 4, cps: float = 0.5, sr: int = SR, begin: in
     else:
         items = _collect(pattern, begin, cycles, cps, sr)
     if loop:
-        return _loop_mix(items, [], items, cycles, cps, sr, master, limit)
-    total = int((cycles / cps + _tail_seconds(items, tail)) * sr)
-    return _mix(items, [], total, sr, master, limit)
+        out = _loop_mix(items, [], items, cycles, cps, sr, master, False)
+    else:
+        total = int((cycles / cps + _tail_seconds(items, tail)) * sr)
+        out = _mix(items, [], total, sr, master, False)
+    if limit:                        # a finished file can be turned down as a whole: no distortion, loops stay seamless
+        out *= np.float32(fit_gain(out))
+    return out
 
 
 def iter_tracks(tracks: dict, cycles: float = 4, cps: float = 0.5, sr: int = SR, begin: int = 0,

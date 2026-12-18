@@ -160,12 +160,12 @@ class EffectsTests(unittest.TestCase):
         self.assertGreater(float(np.abs(sig[44100 // 4: 44100 // 2]).max()), 1e-4)   # still ringing at 0.25 s
         self.assertLess(float(np.abs(sig[-4410:]).max()), 1e-3)                        # gone after ~3 s
 
-    def test_reverb_level_is_about_unity_for_noise(self):
+    def test_reverb_sits_under_the_dry_sound_for_noise(self):
         rv = _Reverb()
         x = np.random.default_rng(1).uniform(-1, 1, 44100 * 4) * 0.1
         y = np.concatenate([rv.process(x[i:i + 512]) for i in range(0, len(x) - 511, 512)])
         ratio = float(y[44100:].std() / x.std())
-        self.assertTrue(0.5 < ratio < 2.0, ratio)
+        self.assertTrue(0.3 < ratio < 0.8, ratio)
 
     def test_reverb_works_with_odd_block_sizes(self):
         rv = _Reverb()
