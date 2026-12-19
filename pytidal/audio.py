@@ -878,7 +878,7 @@ def render_voice(params: dict, duration: float, sr: int = SR) -> np.ndarray | No
 # ---- effects --------------------------------------------------------------------------------------------------
 _COMB = (1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617)
 _ALLPASS = (556, 441, 341, 225)
-_REVERB_NORM = 0.026  # white noise in -> about half the RMS out (measured), so room(1) sits under the dry sound
+_REVERB_NORM = 0.015  # white noise in -> about a quarter of the RMS out (measured): room(1) sits well under the dry sound
 _SOFT_TOP = 4500.0    # built-in voices roll off above this unless you set lpf: bare saw, square and bowed tones are shrill
 _SOFTEN = 0.4         # high-frequency damping inside the comb loops: without it the tail rings bright and metallic
 

@@ -165,7 +165,7 @@ class EffectsTests(unittest.TestCase):
         x = np.random.default_rng(1).uniform(-1, 1, 44100 * 4) * 0.1
         y = np.concatenate([rv.process(x[i:i + 512]) for i in range(0, len(x) - 511, 512)])
         ratio = float(y[44100:].std() / x.std())
-        self.assertTrue(0.3 < ratio < 0.8, ratio)
+        self.assertTrue(0.15 < ratio < 0.5, ratio)
 
     def test_reverb_works_with_odd_block_sizes(self):
         rv = _Reverb()
