@@ -19,7 +19,7 @@ import pytidal  # noqa: E402,F401  (the camelCase aliases are installed on impor
 project = "pytidal"
 author = "pytidal contributors"
 copyright = "pytidal contributors"
-release = "0.1.0"
+release = "0.1.1"
 version = release
 
 extensions = [

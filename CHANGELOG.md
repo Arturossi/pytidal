@@ -2,9 +2,9 @@
 
 All notable changes, newest first. The version number lives in `pytidal/__init__.py`.
 
-## Unreleased
+## 0.1.1 (2026-12-19)
 
-**Harsh, fatiguing sound (please listen: this was checked by measurement, not yet by ear)**
+**Harsh, fatiguing sound (checked by measurement and confirmed by ear)**
 
 - Loudness leveling: loud, dense, sustained music (many overlapping notes) is held to an average of about -20 dBFS, in renders and in live playing, so a swelling pad is no longer overpowering. Quiet music is untouched.
 - Less shrill: hi-hat, snare and clap noise is band-limited (it sat almost entirely above 10 kHz), and the built-in voices (saw, square, violin and the rest) roll off above 4.5 kHz unless you set `lpf` yourself.

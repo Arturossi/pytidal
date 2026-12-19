@@ -13,4 +13,4 @@ Do it on headphones, at the volume you use for commercial music, after playing o
 3. Play one of your own songs live in the app and turn the volume and track faders up and down while it plays.
 4. If something hurts, stop, and report the file, the time and the words for it. Do not release until it is understood.
 
-Result of the last check (date, who, what was heard): _not done yet_
+Result of the last check (date, who, what was heard): 2026-12-19, the project owner, by ear on headphones. The five files in `listen/after` were comfortable after the level, reverb and brightness fixes.
