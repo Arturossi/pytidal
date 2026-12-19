@@ -47,7 +47,7 @@ from .controls import as_params, is_control_only, midi_to_freq
 SR = 44100
 BLOCK = 512
 RENDER_BLOCK = 2048  # offline renders: bigger blocks, far fewer Python steps, the same samples (to float rounding)
-MASTER = 1.5  # overall output level; 3.0 drove ordinary chords far over full scale, which the limiter turned into distortion
+MASTER = 1.25  # overall output level; 3.0 drove ordinary chords far over full scale, which the limiter turned into distortion
 CEILING = 10 ** (-1 / 20)      # -1 dBFS: the highest sample a render or the live output should reach
 _local = threading.local()
 
@@ -192,7 +192,7 @@ def _instrument(name: str, freq: float, n: int, sr: int) -> np.ndarray:
         return _choir(freq, n, sr)
     # no approximation for this gm_* name: a plain, mellow tone with a gentle start, and say so once
     _warn_fallback(name)
-    return _partials(freq, n, sr, [(1, 1.0, 0.0), (2, 0.25, 0.3), (3, 0.08, 0.6)]) * np.clip(_t(n, sr) / 0.02, 0, 1)
+    return _partials(freq, n, sr, [(1, 1.0, 0.0), (2, 0.25, 0.3), (3, 0.08, 0.6)]) * np.clip(_t(n, sr) / 0.02, 0, 1) * 0.7
 
 
 _WARNED: set = set()

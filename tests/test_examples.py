@@ -29,7 +29,7 @@ class DarkPhonkTests(unittest.TestCase):
             self.assertLess(float(np.abs(x).max()), 0.95, seed)                       # no clipping
             self.assertEqual(float((np.abs(x) > 0.99).mean()), 0.0, seed)
             rms = float(np.sqrt((x ** 2).mean()))
-            self.assertGreater(rms, 0.05, seed)                                        # not silent
+            self.assertGreater(rms, 0.03, seed)                                        # not silent
             self.assertLess(rms, 0.25, seed)                                           # not "exploded"
 
     def test_the_same_seed_gives_the_same_song(self):
