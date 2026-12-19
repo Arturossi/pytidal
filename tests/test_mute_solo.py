@@ -164,7 +164,7 @@ def band(x, lo, hi):
 
 class MixerTests(unittest.TestCase):
     def setUp(self):
-        self.m = Mixer(master=1.0)
+        self.m = Mixer(master=1.0, limit=False)
         self.m.add(0, tone_voice(69), 5.0, track="A")        # 440 Hz
         self.m.add(0, tone_voice(81), 5.0, track="B")        # 880 Hz
         self.before = run_mixer(self.m, 0.5)

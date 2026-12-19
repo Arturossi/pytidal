@@ -48,6 +48,7 @@ SR = 44100
 BLOCK = 512
 RENDER_BLOCK = 2048  # offline renders: bigger blocks, far fewer Python steps, the same samples (to float rounding)
 MASTER = 1.25  # overall output level; 3.0 drove ordinary chords far over full scale, which the limiter turned into distortion
+COMFORT = 10 ** (-20 / 20)       # -20 dBFS: sustained, dense music is turned down to this average level
 CEILING = 10 ** (-1 / 20)      # -1 dBFS: the highest sample a render or the live output should reach
 _local = threading.local()
 
@@ -1175,12 +1176,20 @@ class _OutputLimiter:
         self.gain = 1.0
         self._down = 1 / (0.003 * sr)        # per sample, towards a peak
         self._up = 1 / (2.0 * sr)            # per sample, once it lets go
+        self._ms = 0.0                       # running mean square, for the slow leveller
+        self._lev = 1.0
+        self._tau = 2.0 * sr
         self._hold_for = int(1.0 * sr)       # samples without a new peak before it starts to let go
         self._hold = 0
 
     def process(self, block: np.ndarray) -> np.ndarray:
         if not len(block):
             return block
+        self._ms += (float((block ** 2).mean()) - self._ms) * min(1.0, len(block) / self._tau)
+        lev = min(1.0, COMFORT / max(self._ms ** 0.5, 1e-9))
+        if lev < 1.0 or self._lev < 1.0:                # a slow gain ride, so loud, dense music settles to a comfortable level
+            block = block * np.linspace(self._lev, lev, len(block) + 1, dtype=np.float32)[1:, None]
+            self._lev = lev
         need = np.minimum(1.0, CEILING / np.maximum(np.abs(block).max(axis=1), 1e-9))
         if self.gain >= 1.0 and need.min() >= 1.0:
             return block
@@ -1669,6 +1678,7 @@ def fit_gain(audio: np.ndarray) -> float:
     -------
     float
         1.0 if it already fits, else the factor to multiply the whole file by. Scaling keeps the shape of the sound.
+        Besides the peak, the loud parts are held to an average of -20 dBFS, so a wall of sustained notes is not tiring.
 
     Examples
     --------
@@ -1680,7 +1690,19 @@ def fit_gain(audio: np.ndarray) -> float:
     0.446
     """
     peak = float(np.abs(audio).max()) if len(audio) else 0.0
-    return 1.0 if peak <= CEILING else CEILING / peak
+    gain = 1.0 if peak <= CEILING else CEILING / peak
+    if len(audio):
+        mono = audio.mean(axis=1) if audio.ndim > 1 else audio
+        window = 11025
+        usable = len(mono) // window * window
+        if usable:
+            rms = np.sqrt((mono[:usable].reshape(-1, window).astype(np.float64) ** 2).mean(axis=1))
+            rms = rms[rms > 10 ** (-50 / 20)]                    # only the parts that are playing
+            if len(rms):
+                loud = float(np.percentile(rms, 90))
+                if loud > COMFORT:
+                    gain = min(gain, COMFORT / loud)
+    return gain
 
 
 def _tail_seconds(items: list, tail) -> float:

@@ -79,6 +79,29 @@ class TextureTests(unittest.TestCase):
         self.assertLess(late_over_early(6000, 12000), 0.4 * late_over_early(200, 1000))
 
 
+class LevelTests(unittest.TestCase):
+    def test_a_dense_sustained_wall_is_held_to_a_comfortable_average(self):
+        wall = note("<[d3,a3,f4] [a#2,f3,d4]>").s("sine").attack(2).release(4).legato(1).gain(1.5)
+        out = audio.render(wall, 8, 0.5)
+        mono = out.mean(axis=1)
+        windows = np.sqrt((mono[: len(mono) // 11025 * 11025].reshape(-1, 11025) ** 2).mean(axis=1))
+        playing = windows[windows > 0.003]
+        self.assertLessEqual(float(np.percentile(playing, 90)), audio.COMFORT * 1.05)
+
+    def test_quiet_music_is_not_touched(self):
+        quiet = note("c4").s("sine").gain(0.3)
+        raw = audio.render(quiet, 2, 0.5, limit=False)
+        np.testing.assert_allclose(audio.render(quiet, 2, 0.5), raw, atol=1e-6)
+
+    def test_the_live_output_settles_down_too(self):
+        mixer = audio.Mixer(SR)
+        for freq in CHORD + [293.66, 233.08, 174.61]:
+            mixer.add(0, {"s": "sine", "freq": freq, "gain": 1.5, "attack": 0.1}, 20.0)
+        out = np.concatenate([mixer.process(512) for _ in range(int(14 * SR) // 512)])
+        late = out[-3 * SR:, 0]
+        self.assertLess(float(np.sqrt((late ** 2).mean())), audio.COMFORT * 1.3)
+
+
 class BrightnessTests(unittest.TestCase):
     @staticmethod
     def share_above(x, hz):
